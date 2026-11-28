@@ -113,5 +113,6 @@ class EntradaDicionario(SQLModel, table=True):
 # Membro 1 (Reading)
 
 # Membro 2 (Speaking)
+import app.models_speaking  # noqa: E402, F401
 
 # Membro 3 (Writing)

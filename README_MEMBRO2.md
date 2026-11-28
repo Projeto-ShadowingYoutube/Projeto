@@ -1,0 +1,188 @@
+# Membro 2 — Speaking Challenge / One Minute Talk
+
+## Visão geral
+
+A pessoa responde em voz alta a uma **bateria de perguntas** em inglês. Para cada pergunta, tem **15 s para se
+preparar** e **60 s para responder**. A gravação começa e termina sozinha. Quando a bateria acaba, o servidor
+transcreve as respostas, calcula as métricas da fala (duração, palavras por minuto, pausas, % do minuto usado) e pede
+à IA um feedback de **fluência, clareza e conteúdo** para cada resposta.
+
+O **One Minute Talk** é o modo rápido do mesmo fluxo: uma bateria com **uma pergunta sorteada**.
+
+As perguntas são de conversação geral (estilo IELTS/TOEFL Speaking), de um banco fixo. Não dependem de vídeo.
+
+## Como usar
+
+(a preencher no S8)
+
+## Arquitetura
+
+(a preencher a cada bloco)
+
+Ferramentas, todas já presentes no projeto e gratuitas:
+
+| Necessidade | Ferramenta | Onde |
+|---|---|---|
+| Voz → texto, com o tempo de cada palavra | Vosk (`vosk-model-small-en-us-0.15`) | `alinhamento.reconhecer` (base) |
+| Converter webm/ogg do navegador em PCM 16 kHz | FFmpeg | `midia.audio_pcm` (base) |
+| Avaliação da fala | Gemini Flash (grátis no desenvolvimento) | `llm.gerar_json` (base) |
+| Cota diária e aviso de privacidade | `exigir_cota("speaking")`, `criarAvisoIA` | base (B-LLM) |
+| Timers | `contagemRegressiva`, `formatarTempo` | `nucleo/interface.js` (base) |
+| Gravação no navegador | `MediaRecorder` + `getUserMedia` (API do navegador) | gravador próprio (o `gravador.js` exige o reconhecimento de voz do Chrome) |
+
+## API
+
+(a preencher a partir do S3)
+
+## Banco de dados
+
+Modelos em `app/models_speaking.py`, registrados pelo encaixe no fim de `app/models.py`.
+
+```
+Usuario ──1:N──► SpeakingSession ──1:N──► SpeakingAnswer ──N:1──► SpeakingQuestion
+                 (a bateria)               (uma por pergunta)      (banco compartilhado, sem dono)
+```
+
+| Tabela | Campos | Restrições |
+|---|---|---|
+| `speakingquestion` | `id`, `categoria` (`pessoal`/`opiniao`/`descricao`), `texto`, `ativa` | `uq_speakingquestion_texto`; índice em `categoria` |
+| `speakingsession` | `id`, `usuario_id`, `quantidade_perguntas`, `estado`, `criada_em`, `concluida_em`, `erro`, `resumo`, `modelo_llm`, `versao_prompt` | `fk_speakingsession_usuario_id_usuario`; índice em `usuario_id` |
+| `speakinganswer` | `id`, `sessao_id`, `pergunta_id`, `ordem`, `enviada_em`, `duracao_gravacao`, `transcricao`, `palavras` (JSON), `metricas` (JSON), `avaliacao` (JSON), `nota_geral` | `uq_speakinganswer_sessao_ordem`; `fk_speakinganswer_sessao_id_speakingsession`; `fk_speakinganswer_pergunta_id_speakingquestion`; índices em `sessao_id` e `pergunta_id` |
+
+- **Estados da sessão** (texto validado no código): `em_andamento` → `processando` → `concluida` | `erro`;
+  `abandonada` quando a pessoa começa outra bateria sem terminar esta (DS5).
+- **Dono:** a sessão tem `usuario_id`; a resposta pertence à sessão (como o Card ao Deck).
+- **Respostas pré-criadas:** uma linha por pergunta sorteada, criada junto com a sessão. O envio só preenche a linha.
+- **`palavras`:** `[[palavra, inicio, fim], ...]` do Vosk, para recalcular as métricas sem o áudio (que é apagado).
+- **`modelo_llm` / `versao_prompt`:** quem gerou a avaliação, para comparar depois de mudar o prompt ou o modelo.
+
+| Migração | Tipo | Conteúdo |
+|---|---|---|
+| `0201` | esquema | As três tabelas. `down_revision = "0006"` (faixa 02xx) |
+| `0202` | dados | 30 perguntas originais, 10 por categoria. O downgrade apaga só elas e recusa (`BancoIncompativel`) se alguma estiver em uso |
+
+## Decisões
+
+| ID | Data | Decisão | Motivo |
+|---|---|---|---|
+| DM1 | 28/11/2026 | Transcrição com **Vosk** (já no projeto), não com Whisper/faster-whisper | Gratuito e já instalado (sem dependência nova nem mudança no Docker). Medido na Fase 0: 60 s de fala transcritos em ~4,2 s, com tempos por palavra. Perde-se pontuação e um pouco de precisão em fala livre |
+| DM2 | 28/11/2026 | Perguntas de um **banco fixo** (migração de dados 0202), não geradas pela LLM | Grátis, não gasta a cota, sem ponto de falha e testes determinísticos |
+| DM3 | 28/11/2026 | **One Minute Talk** = bateria de 1 pergunta sorteada (mesmo fluxo) | Evita uma segunda feature para implementar e testar |
+| DM4 | 28/11/2026 | Tarefas de **agosto e setembro** ficam fora do escopo: já estão na base (ver "Tarefas × situação") | Algo implementado, mesmo com outra ferramenta, conta como pronto. Alterar `gravador.js`/`player.js` violaria a base protegida |
+| DM5 | 28/11/2026 | O usuário prefere sempre ferramentas já presentes no projeto e gratuitas | Decisão do usuário |
+| DS1 | 28/11/2026 | Todos os blocos (S1–S9) no mesmo dia, sem cortes | Decisão do usuário |
+| DS2 | 28/11/2026 | Feedback da LLM em **português**; trechos citados da fala ficam em inglês | Coerente com a interface |
+| DS3 | 28/11/2026 | Tela: atalhos de **1 (One Minute Talk), 3 e 5** perguntas; a API aceita 1–10 | Simples para o usuário, flexível na API |
+| DS4 | 28/11/2026 | Botão **"Terminar resposta"** antes dos 60 s | Evita esperar em silêncio; a parada automática aos 60 s continua |
+| DS5 | 28/11/2026 | Bateria abandonada no meio vira **`abandonada`** quando a pessoa começa outra; os áudios dela são apagados | Não deixa arquivos órfãos nem sessões penduradas |
+| DS6 | 28/11/2026 | Instalar **Playwright + Chromium** (já em `requirements-dev.txt`) no S9, para o teste no navegador com microfone falso | Gratuito e já previsto no projeto |
+| DT1 | 28/11/2026 | Processamento com **`BackgroundTasks` do FastAPI** (roda depois da resposta HTTP), com no máximo 2 transcrições simultâneas | O `TestClient` espera a tarefa terminar: testes determinísticos, sem `sleep` |
+| DT2 | 28/11/2026 | Gravador próprio na página (não o `gravador.js`) e erros mostrados na própria tela (não o `mostrarErro`) | O `gravador.js` recusa gravar sem o reconhecimento de voz do navegador (Firefox); o modal de erro global leva ao Shadowing (o Membro 3 achou isso no W10.1) |
+| DT3 | 28/11/2026 | "Modelo do Vosk indisponível" é diferente de "resposta sem fala": consultar `alinhamento._carregar_modelo()` (só chamar, sem alterar) | `reconhecer` devolve `[]` nos dois casos |
+
+## Plano e progresso
+
+### Tarefas × situação
+
+**Agosto e setembro (já na base, DM4):** waveform com WaveSurfer.js e onda calculada no servidor (B9); clique e
+arraste na onda levam o vídeo ao ponto (o player é um `<video>` HTML5, não o IFrame do YouTube); ouvir a própria
+gravação; velocidade de 0,25x a 1,5x salva por conta (B8); várias tentativas por frase sem reabrir o microfone (cada
+uma substitui a anterior); escala temporal da onda; captura com `MediaRecorder`; timer proporcional à frase e à
+velocidade; detecção de silêncio com a Web Audio API; troca de frase recarrega a onda. A tolerância configurável foi
+descartada pela equipe (decisão D2 da base); a margem de 10% existe como margens fixas (0,1 s / 0,15 s + folga).
+
+**Outubro e novembro:**
+
+| Tarefa | Bloco |
+|---|---|
+| Modelagem de SpeakingSession, SpeakingQuestion e SpeakingAnswer | S1 |
+| Endpoint FastAPI para iniciar bateria de perguntas | S3 |
+| Configuração da quantidade de perguntas por bateria | S3 (API), S7 (tela) |
+| Desenvolvimento da interface de Speaking | S7, S8 |
+| Timer de preparação de 15 segundos | S7 |
+| Timer de resposta de 60 segundos | S7 |
+| Inicialização automática da gravação ao terminar o preparo | S7 |
+| Encerramento automático da gravação ao atingir o limite | S7 |
+| Upload do Blob do MediaRecorder via multipart/form-data | S4 (API), S7 (tela) |
+| Pipeline de transcrição (Vosk no lugar do Whisper, DM1) | S2 |
+| Persistência da transcrição e metadados da tentativa | S5 |
+| Modalidade One Minute Talk | S3 (API), S7 (tela) |
+| Seleção de perguntas rápidas | S1 (banco), S3 (sorteio) |
+| Armazenamento das diferentes respostas de uma bateria | S4 |
+| Processamento somente após o término da bateria | S5 |
+| Métricas: duração, palavras por minuto, pausas, % do tempo | S2 |
+| Envio de transcrição + métricas para avaliação por LLM | S6 |
+| Feedback estruturado de fluência, clareza e conteúdo | S6, S8 |
+| Testes com Chrome/Firefox e permissões de microfone | S9 |
+| Testes de integração áudio → transcrição → avaliação | S9 |
+
+### Mapa de dependências
+
+```
+S1 Modelos + migrações (0201 esquema, 0202 perguntas)
+ ├─► S2 Transcrição (Vosk) + métricas
+ └─► S3 API: criar / listar / ver a bateria
+        └─► S4 API: enviar o áudio de cada resposta
+               └─► S5 Processamento no fim da bateria (usa S2)
+                      └─► S6 Avaliação pela LLM + reprocessar
+S3 + S4 ──► S7 Tela: início, microfone, timers, gravação e envio
+S5 + S6 + S7 ──► S8 Tela: processando, resultado, erros, navbar e CSS
+tudo ──► S9 Integração, navegador e entrega ao Membro 4
+```
+
+### Blocos
+
+| ID | Bloco | Depende de | Status |
+|---|---|---|---|
+| S1 | Modelos e migrações (0201 esquema, 0202 banco de perguntas) | — | ✅ concluído, aguardando commit |
+| S2 | Transcrição (Vosk) e métricas | S1 | pendente |
+| S3 | API da bateria (criar com cota, listar, ver; One Minute Talk; isolamento) | S1 | pendente |
+| S4 | Envio das respostas (multipart, 413, duração no servidor, ordem) | S3 | pendente |
+| S5 | Processamento no fim da bateria (BackgroundTasks, recuperação, limpeza) | S2, S4 | pendente |
+| S6 | Avaliação pela LLM e reprocessar | S5 | pendente |
+| S7 | Tela da bateria (microfone, timers 15 s/60 s, gravação automática, envio) | S3, S4 | pendente |
+| S8 | Tela de resultado, erros, histórico, navbar e CSS | S5, S6, S7 | pendente |
+| S9 | Integração, navegador (Playwright) e entrega ao Membro 4 | tudo | pendente |
+
+### Registro por bloco
+
+**Fase 0 (28/11/2026):** auditoria concluída. Baseline na branch `Membro2` (`49636dd`): SQLite 266 ✔ / 2 pulados /
+0 falhas; `ruff` limpo; `test_base_protegida` verde; Alembic na `0006`. Postgres e E2E não executáveis nesta
+máquina (sem Docker; Playwright não instalado). Vosk medido: 60 s de fala → 4,2 s de transcrição, pico de 289 MB.
+
+#### S1 — Modelos e migrações
+- **Status:** concluído (28/11/2026), aguardando commit.
+- **Tarefas atendidas:** modelagem de SpeakingSession, SpeakingQuestion e SpeakingAnswer; banco das perguntas rápidas
+  (o sorteio fica no S3).
+- **Arquivos:** `app/models_speaking.py` (novo), `migrations/versions/0201_speaking_challenge.py` (novo, gerado pelo
+  autogenerate e revisado: FKs nomeadas, estilo das migrações da base), `migrations/versions/0202_speaking_perguntas_iniciais.py`
+  (novo), `tests/speaking/__init__.py` e `tests/speaking/test_speaking_modelos.py` (novos); **encaixe:** 1 linha em
+  `app/models.py` (`import app.models_speaking`).
+- **Decisões:** respostas pré-criadas com a sessão; métricas/avaliação em JSON; `palavras` guardadas para recalcular
+  sem o áudio; perguntas escritas na própria migração (resultado sempre igual).
+- **Testes:** 9 novos (estado inicial, respostas vazias, ordem única, texto único, JSON de ida e volta, 30 perguntas
+  10/10/10, downgrade apaga só as iniciais e sobe de novo, downgrade recusa pergunta em uso, nomes de FKs/UNIQUEs).
+  Suíte: **275 ✔ / 2 pulados / 0 falhas** (266 + 9); `ruff` limpo; `test_base_protegida` verde.
+  **Mutações (6/6 detectadas):** sem UNIQUE de ordem; downgrade sem conferir uso; downgrade apagando tudo; FK sem nome;
+  uma pergunta a menos; coluna JSON como texto na migração.
+- **Problemas:** a primeira rodada das mutações não mostrou o resultado (filtro de saída errado); repetida mostrando os
+  testes que falharam em cada uma, com os arquivos conferidos byte a byte depois. **`python -m app.migrar` no
+  `dados/estudos.db` local parou na 0003** (problema anterior ao S1: o banco estava na 0002, com 2 decks sem dono e
+  nenhuma conta; nada foi alterado, backup criado). A migração foi validada numa cópia do `dados/estudos_membro4.db`:
+  0006 → 0202, 30 perguntas.
+- **Próxima ação:** Etapa A do S2 (transcrição com Vosk e métricas).
+
+## Testes
+
+(a preencher a cada bloco) Testes em `tests/speaking/`. A LLM é sempre a `llm_falsa`; o Vosk é substituído por um
+falso, exceto no teste opcional `VOSK_REAL=1`.
+
+## Alterações na base
+
+Nenhuma. Só os pontos de encaixe do Membro 2 (`app/main.py`, `app/models.py`, `app/static/js/main.js`,
+`app/templates/base.html`).
+
+## Para o Membro 4
+
+(a preencher no S9) Previsto: nenhuma dependência nova (Vosk e FFmpeg já estão na base); nenhuma variável de
+ambiente nova; áudios temporários em `dados/speaking/`; migrações `0201` (esquema) e `0202` (dados), partindo da `0006`.
