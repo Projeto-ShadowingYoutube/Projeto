@@ -4,6 +4,10 @@
    ==================================================================================== */
 .speaking { display: flex; justify-content: center; padding: 24px 16px; }
 
+/* "hidden" vale sempre dentro do Speaking, mesmo em elementos com display próprio (ex.: .speaking-falha). Sem isto, o
+   display do CSS vence o [hidden] padrão do navegador e o elemento "escondido" aparece (bug achado no E2E do S9). */
+.speaking [hidden] { display: none !important; }
+
 .speaking-tela {
     width: 100%; max-width: 760px; padding: 24px; border-radius: 16px;
     background: var(--card-bg); border: 1px solid var(--border-color); color: var(--text-main);

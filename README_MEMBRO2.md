@@ -19,14 +19,34 @@ As perguntas são de conversação geral (estilo IELTS/TOEFL Speaking), de um ba
    pede o microfone (se você negar, nenhum desafio da cota é gasto).
 4. Para cada pergunta: **15 s para se preparar**; a gravação **começa sozinha** e **para sozinha em 60 s** (ou no
    botão **Terminar resposta**). A resposta é enviada e a próxima pergunta aparece.
-5. Depois da última resposta, a tela mostra "Processando…". (O resultado na tela vem no S8.)
+5. Depois da última resposta, a tela mostra "Processando…" e, em alguns segundos, o **resultado** aparece sozinho:
+   nota média, resumo e, por pergunta, fluência, clareza e conteúdo (nota + comentário), a transcrição e as métricas.
+   Se algo falhar, uma faixa explica o motivo e oferece **Tentar de novo** (até 3 vezes por bateria).
+6. O botão **🎤 Speaking** na navbar leva à página; a tela inicial lista **Suas baterias** (clique para ver de novo).
 
 Recarregar a página no meio da bateria mostra **Continuar a bateria** (a URL guarda `?bateria=ID`). Sair da página
 desliga o microfone. Funciona no Chrome, no Edge e no Firefox (a transcrição é no servidor).
 
 ## Arquitetura
 
-(a preencher a cada bloco)
+```
+NAVEGADOR  paginas/speaking.js ── componentes/speaking-gravador.js (getUserMedia + MediaRecorder: webm/ogg)
+           │  (telas: início+histórico → bateria → processando → resultado; textos em speaking-resultado.js)
+           └─ nucleo/api-speaking.js (requisitarJSON/enviarJSON da base; áudio em FormData)
+                │
+SERVIDOR   api/speaking.py (login, isolamento _sessao → 404, cota, códigos de erro, página /speaking)
+           ├─ speaking_sessoes.py      criar (sorteio, abandono), listar, visão completa
+           ├─ speaking_respostas.py    envio: ordem/estado, 413, FFmpeg → PCM, duração ≤ 62 s, UPDATE condicional
+           │     └─ speaking_arquivos.py   dados/speaking/<sessão>/<ordem>.pcm (temporário + publicar)
+           └─ speaking_processamento.py  BackgroundTasks depois da última resposta (e no reprocessar):
+                 ├─ speaking_transcricao.py  Vosk (alinhamento.reconhecer, base) → [(palavra, início, fim)]
+                 ├─ speaking_metricas.py     duração, palavras/min, pausas, início da fala, % do minuto
+                 └─ speaking_llm.py          1 chamada por bateria (llm.gerar_json, base) → fluência/clareza/conteúdo
+BANCO      models_speaking.py: speakingquestion, speakingsession, speakinganswer (migrações 0201–0203)
+```
+
+Estados da bateria: `em_andamento` → (última resposta) `processando` → `concluida` | `erro` (→ reprocessar →
+`processando`); `abandonada` quando outra bateria começa.
 
 Ferramentas, todas já presentes no projeto e gratuitas:
 
@@ -202,8 +222,8 @@ tudo ──► S9 Integração, navegador e entrega ao Membro 4
 | S5 | Processamento no fim da bateria (BackgroundTasks, recuperação, limpeza) | S2, S4 | ✅ concluído (`7145b40`) |
 | S6 | Avaliação pela LLM e reprocessar | S5 | ✅ concluído (`3633af9`) |
 | S7 | Tela da bateria (microfone, timers 15 s/60 s, gravação automática, envio) | S3, S4 | ✅ concluído (`09b8037`) |
-| S8 | Tela de resultado, erros, histórico, navbar e CSS | S5, S6, S7 | ✅ implementado, aguardando o teste manual e o commit |
-| S9 | Integração, navegador (Playwright) e entrega ao Membro 4 | tudo | pendente |
+| S8 | Tela de resultado, erros, histórico, navbar e CSS | S5, S6, S7 | ✅ concluído (`12f3cb4`); bug de CSS corrigido no S9 |
+| S9 | Integração, navegador (Playwright) e entrega ao Membro 4 | tudo | ✅ concluído, aguardando commit |
 
 ### Registro por bloco
 
@@ -404,7 +424,8 @@ máquina (sem Docker; Playwright não instalado). Vosk medido: 60 s de fala → 
 - **Próxima ação:** teste manual do usuário; depois, Etapa A do S8.
 
 #### S8 — Tela de resultado, erros, histórico e navbar
-- **Status:** implementado (28/11/2026); testes automáticos verdes; teste manual pendente; aguardando commit.
+- **Status:** concluído (28/11/2026), commit `12f3cb4`. O E2E do S9 achou um bug de CSS deste bloco (a faixa de
+  erro aparecia vazia em todo resultado); corrigido no S9.
 - **Tarefas atendidas:** interface de Speaking (completa); retorno estruturado de feedback de fluência, clareza e
   conteúdo (na tela).
 - **Arquivos:** `app/static/js/componentes/speaking-resultado.js` (novo: funções puras de texto — mensagem de cada
@@ -429,17 +450,99 @@ máquina (sem Docker; Playwright não instalado). Vosk medido: 60 s de fala → 
 - **Não testado automaticamente:** a consulta periódica e a montagem da tela no navegador (S9).
 - **Próxima ação:** teste manual do usuário; depois, Etapa A do S9.
 
+#### S9 — Integração, navegador e entrega ao Membro 4
+- **Status:** concluído (28/11/2026), aguardando commit.
+- **Tarefas atendidas:** testes com Chrome/Firefox e permissões de microfone; testes de integração áudio →
+  transcrição → avaliação.
+- **Arquivos:** `tests/speaking/test_speaking_e2e.py` (novo), `tests/speaking/test_speaking_integracao.py` (novo),
+  `app/static/css/speaking.css` (correção do bug), este README (Arquitetura, Testes, Alterações na base, Para o
+  Membro 4). Ambiente: `playwright==1.64.1` instalado na venv (já estava no `requirements-dev.txt`) e o Firefox do
+  Playwright (`python -m playwright install firefox`, DS8); o Chromium já estava no cache.
+- **E2E (`E2E=1`), Chromium e Firefox, 6 cenários cada:** One Minute Talk (preparo de 15 s → grava sozinho → para
+  sozinho aos 60 s → "processando" → resultado aparece sozinho, com a transcrição lenta para exigir várias consultas);
+  bateria de 3 com "Terminar resposta", recarregar no meio e "Continuar a bateria", e o histórico; microfone negado
+  (mensagem + cota intacta); sair durante a gravação (microfone desligado); erro da LLM + "Tentar de novo"; IA não
+  configurada (botão desligado). Microfone falso dos navegadores e relógio controlado (`page.clock`).
+- **Integração (sempre):** bateria de 3 pela API, com webm e ogg reais: a duração, as palavras do Vosk (falso), as
+  métricas, a mensagem enviada à LLM e a avaliação gravada batem em cada etapa. **Opcional com tudo de verdade**
+  (`VOSK_REAL` + `LLM_REAL=1`, `gemini-flash-lite-latest`): ✔ em 14–18 s para 60 s de fala. Com a pergunta real
+  "Describe a typical weekend for you." e um áudio sobre vetores, a IA deu conteúdo 4–5 e explicou que a resposta fugiu
+  do tema (o prompt avalia a aderência à pergunta).
+- **Bug achado pelo E2E (S8):** `.speaking-falha { display: flex }` vencia o atributo `hidden` (regra padrão do
+  navegador), e a faixa de erro aparecia **vazia em todo resultado** — e continuava depois de "Tentar de novo" dar
+  certo. Relatado, aprovado e corrigido com `.speaking [hidden] { display: none !important; }`. Os testes em Python e
+  no Deno não aplicam CSS; só o navegador revelou.
+- **Mutações na tela (9/9 detectadas, 1 depois de ajustar o teste):** gravação não começa sozinha; não para aos 60 s;
+  sem consulta repetida do andamento; microfone não desligado ao sair; bateria criada antes do microfone; sem a tela
+  de retomar; sem a regra do `hidden`; "Tentar de novo" sem chamar a API; microfone não fechado no fim. A de
+  consulta repetida passou na 1ª rodada (o processamento falso terminava antes da 1ª consulta); com a transcrição
+  lenta no cenário, passou a ser detectada.
+- **Qualidade observada (LLM real, modelo lite):** numa das rodadas, os comentários vieram **sem acentos** ("Voce",
+  "vocabulario"). Não alterei o prompt (seria mudança no S6); se quiser, dá para pedir acentuação explícita nas
+  instruções e subir a `VERSAO_PROMPT`.
+- **Suíte final:** SQLite **425 ✔ / 5 pulados (opcionais) / 0 falhas**, cobertura total 91% (arquivos do Speaking
+  100%); **E2E 25 ✔** (12 do Speaking em Chromium + Firefox, 13 da base); `ruff` e `deno lint` limpos;
+  `test_base_protegida` verde. **Postgres: não executado** (sem Docker nesta máquina; rodar na integração).
+- **Próxima ação:** commit do S9; restaurar o `docs/guias/PROMPT_INICIAL.md` antes (`git restore`); trocar a chave do
+  Gemini que apareceu na conversa.
+
 ## Testes
 
-(a preencher a cada bloco) Testes em `tests/speaking/`. A LLM é sempre a `llm_falsa`; o Vosk é substituído por um
-falso, exceto no teste opcional `VOSK_REAL=1`.
+```bash
+pytest tests/speaking                                   # tudo do Speaking (sem rede: LLM e Vosk falsos)
+pytest                                                  # a suíte inteira
+E2E=1 pytest tests/speaking/test_speaking_e2e.py        # navegador: Chromium E Firefox (microfone falso)
+VOSK_REAL=<áudio com fala> pytest tests/speaking -k vosk_real                     # Vosk de verdade
+VOSK_REAL=<áudio com fala> LLM_REAL=1 pytest tests/speaking/test_speaking_integracao.py -s --no-cov   # tudo de verdade
+```
+
+- **Fixtures** (`tests/speaking/conftest.py`): `vosk_falso` (automática: o Vosk nunca roda de verdade, salvo com o
+  marcador `vosk_real`), `pasta_de_audios` (automática: áudios num diretório temporário), `cota_nova` (automática),
+  `perguntas`, `gravacao_de_teste` (webm/ogg reais gerados pelo FFmpeg) e `avaliacao_valida(...)` (resposta válida
+  da LLM para a `llm_falsa`).
+
+| Arquivo | Cobre |
+|---|---|
+| `test_speaking_modelos.py` | modelos, restrições do banco, migrações 0201/0202 (30 perguntas, downgrade seguro, nomes de FKs) |
+| `test_speaking_metricas.py` | métricas (funções puras) |
+| `test_speaking_transcricao.py` | conversão FFmpeg (webm/ogg), duração, transcrição, "modelo indisponível"; opcional `VOSK_REAL` |
+| `test_speaking_api_sessoes.py` | criar (cota, IA antes da cota, sorteio, One Minute Talk, abandono), listar, ver, isolamento |
+| `test_speaking_api_respostas.py` | envio (413, ilegível, > 62 s, ordem, estado, isolamento, corrida, limpeza) |
+| `test_speaking_processamento.py` | processamento em segundo plano, falhas, retomada, recuperação, limite de 2 transcrições |
+| `test_speaking_avaliacao.py` | avaliação pela LLM (schema exato, falhas, sem fala), reprocessar (limite, corrida) |
+| `test_speaking_paginas.py` | página `/speaking`, encaixes, arquivos estáticos, sem `innerHTML`, imports |
+| `test_speaking_resultado_js.py` | funções de texto do resultado, executadas no Deno (pulado sem Deno) |
+| `test_speaking_integracao.py` | áudio → transcrição → métricas → LLM → banco; opcional com tudo de verdade |
+| `test_speaking_e2e.py` | navegador real (`E2E=1`), Chromium e Firefox: os 6 cenários do fluxo na tela |
 
 ## Alterações na base
 
-Nenhuma. Só os pontos de encaixe do Membro 2 (`app/main.py`, `app/models.py`, `app/static/js/main.js`,
-`app/templates/base.html`).
+**Nenhuma.** Só os pontos de encaixe do Membro 2, cada um logo abaixo do comentário `Membro 2 (Speaking)`:
+
+| Arquivo | Linhas |
+|---|---|
+| `app/models.py` | `import app.models_speaking  # noqa: E402, F401` |
+| `app/main.py` (`_rotas_das_features`) | `from app.api import speaking` / `rotas += [speaking.router, speaking.paginas]` |
+| `app/static/js/main.js` | `import "./paginas/speaking.js";` |
+| `app/templates/base.html` (CSS) | `<link rel="stylesheet" href="/static/css/speaking.css">` |
+| `app/templates/base.html` (navbar) | `<button class="nav-btn" hx-get="/speaking" ...>🎤 Speaking</button>` |
+
+`requirements.txt`: nenhuma linha (sem dependência nova). `tests/test_base_protegida.py`: verde em todos os blocos.
+`docs/guias/PROMPT_INICIAL.md` foi editado localmente para o prompt inicial e **não** foi commitado.
 
 ## Para o Membro 4
+
+| Item | Speaking |
+|---|---|
+| **Dependências novas** | **Nenhuma** em produção. Usa o Vosk (`vosk==0.3.45`, modelo `vosk-model-small-en-us-0.15`, ~40 MB em `dados/modelos/`, baixado no primeiro uso) e o FFmpeg, que já estão na base. Desenvolvimento: `playwright==1.64.1` (já no `requirements-dev.txt`) + `python -m playwright install chromium firefox` para o E2E |
+| **Variáveis de ambiente** | **Nenhuma nova.** Usa as da LLM da base (`LLM_CHAVE`, `LLM_MODELO`...). Sem `LLM_CHAVE`, o app sobe e a página do Speaking explica que a IA não está configurada (503 `llm_nao_configurada` na API, antes de gastar a cota) |
+| **URLs externas** | API da LLM (`LLM_BASE_URL`, Gemini: `generativelanguage.googleapis.com`); download do modelo do Vosk (`alphacephei.com`, só se `dados/modelos/` estiver vazio; já usado pela base) |
+| **Arquivos em disco** | `dados/speaking/<sessão>/<ordem>.pcm` (PCM 16 kHz, ~1,9 MB por minuto): só até a transcrição; apagados ao concluir e ao abandonar a bateria. Em erro de transcrição, ficam para reprocessar |
+| **Migrações** | `0201` (esquema, `down_revision = "0006"`), `0202` (**dados**: 30 perguntas), `0203` (esquema: `reprocessamentos`). Na integração, `alembic merge` com as cabeças do Reading (`01xx`) e do Writing (`03xx`) |
+| **Alterações na base** | Nenhuma (só os encaixes acima) |
+| **CPU, memória e tempos** | Vosk: ~4,2 s para transcrever 60 s de fala (i7-1165G7, 8 núcleos), pico de ~289 MB no processo; no máximo 2 transcrições simultâneas. LLM (`gemini-flash-lite-latest`): ~1,5 s por bateria. Cadeia completa real (envio de 60 s + FFmpeg + Vosk + LLM): ~14–18 s |
+| **Processo** | Um processo só (BackgroundTasks e a lista "em execução" em memória), como o resto da base |
+| **Suíte final** | SQLite **425 ✔ / 5 pulados (opcionais) / 0 falhas**; E2E (`E2E=1`) **25 ✔** (Speaking em Chromium **e** Firefox + base); cadeia real (`VOSK_REAL` + `LLM_REAL=1`) ✔; `ruff` limpo. **Postgres: não executado** (sem Docker na máquina do Membro 2): rodar com `TEST_DATABASE_URL` na integração, incluindo o sobe/desce das migrações 0201–0203 |
 
 - **Atenção na integração:** `app/services/speaking_transcricao.py` chama `alinhamento._carregar_modelo()` (função
   interna da base, só chamada, não alterada) para separar "modelo indisponível" de "sem fala". Se ela for renomeada,
@@ -452,7 +555,3 @@ Nenhuma. Só os pontos de encaixe do Membro 2 (`app/main.py`, `app/models.py`, `
 - **Processo único:** a lista de baterias "em execução" e o semáforo de transcrições ficam em memória
   (`speaking_processamento.py`), como os downloads e as cotas da base. Com mais de um processo, a recuperação de
   bateria presa poderia marcar como interrompida uma bateria que outro processo está transcrevendo (pendência do B16).
-
-(a preencher no S9) Previsto: nenhuma dependência nova (Vosk e FFmpeg já estão na base); nenhuma variável de
-ambiente nova; áudios temporários em `dados/speaking/`; migrações `0201` (esquema), `0202` (dados) e `0203`
-(esquema), partindo da `0006`.
