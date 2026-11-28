@@ -79,8 +79,9 @@ def converter(caminho: Path) -> bytes:
     return pcm
 
 
-def registrar(session: Session, sessao: SpeakingSession, resposta: SpeakingAnswer, pcm: bytes) -> None:
+def registrar(session: Session, sessao: SpeakingSession, resposta: SpeakingAnswer, pcm: bytes) -> bool:
     """Guarda o áudio e marca a resposta como enviada. Na última resposta, a bateria vai para "processando".
+    Devolve True se foi ESTA chamada que passou a bateria para "processando" (só ela agenda o processamento, S5).
 
     UPDATEs condicionais: se duas requisições enviarem a mesma resposta ao mesmo tempo, só uma grava; a outra
     recebe RespostaJaEnviada e o arquivo temporário dela é descartado (o áudio de quem ganhou fica intacto).
@@ -98,12 +99,14 @@ def registrar(session: Session, sessao: SpeakingSession, resposta: SpeakingAnswe
             select(func.count()).select_from(SpeakingAnswer)
             .where(SpeakingAnswer.sessao_id == sessao.id, SpeakingAnswer.enviada_em.is_(None))
         ).one()
+        iniciou_processamento = False
         if pendentes == 0:
-            session.exec(
+            mudou = session.exec(
                 update(SpeakingSession)
                 .where(SpeakingSession.id == sessao.id, SpeakingSession.estado == EM_ANDAMENTO)
                 .values(estado=PROCESSANDO)
             )
+            iniciou_processamento = mudou.rowcount == 1
         speaking_arquivos.publicar(temporario, sessao.id, resposta.ordem)
         session.commit()
     except BaseException:
@@ -111,3 +114,4 @@ def registrar(session: Session, sessao: SpeakingSession, resposta: SpeakingAnswe
         speaking_arquivos.descartar(temporario)
         raise
     session.refresh(sessao)
+    return iniciou_processamento

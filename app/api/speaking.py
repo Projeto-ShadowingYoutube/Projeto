@@ -7,7 +7,7 @@ aqui só a tradução para HTTP.
 import tempfile
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
+from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, UploadFile, status
 from sqlmodel import Session
 
 from app.api.auth import usuario_atual
@@ -17,7 +17,7 @@ from app.erros import ErroDaApi
 from app.models import Usuario
 from app.models_speaking import SpeakingSession
 from app.schemas_speaking import NovaSessao, ResumoSessao, SessaoSpeaking
-from app.services import llm, speaking_respostas, speaking_sessoes
+from app.services import llm, speaking_processamento, speaking_respostas, speaking_sessoes
 from app.services.speaking_respostas import (
     BateriaEncerrada,
     ForaDeOrdem,
@@ -87,6 +87,9 @@ def listar_sessoes(usuario: Usuario = Depends(usuario_atual), session: Session =
 
 @router.get("/sessions/{sessao_id}", response_model=SessaoSpeaking)
 def obter_sessao(sessao: SpeakingSession = Depends(_sessao), session: Session = Depends(get_session)):
+    # É esta rota que a tela consulta enquanto a bateria processa: se o processamento foi interrompido (servidor
+    # reiniciado), a bateria vai para "erro" aqui, em vez de a tela esperar para sempre.
+    speaking_processamento.recuperar_se_interrompida(session, sessao)
     return speaking_sessoes.visao_completa(session, sessao)
 
 
@@ -95,6 +98,7 @@ def obter_sessao(sessao: SpeakingSession = Depends(_sessao), session: Session = 
 @router.post("/sessions/{sessao_id}/answers/{ordem}", response_model=SessaoSpeaking)
 def enviar_resposta(
     ordem: int,
+    tarefas: BackgroundTasks,
     gravacao: UploadFile = File(description="Áudio gravado pelo navegador (webm/ogg com Opus), até 60 s"),
     sessao: SpeakingSession = Depends(_sessao),
     session: Session = Depends(get_session),
@@ -109,7 +113,9 @@ def enviar_resposta(
             arquivo.write(dados)
             arquivo.flush()
             pcm = speaking_respostas.converter(Path(arquivo.name))
-        speaking_respostas.registrar(session, sessao, resposta, pcm)
+        if speaking_respostas.registrar(session, sessao, resposta, pcm):
+            # Última resposta: transcrição e métricas depois da resposta HTTP (S5), com o engine desta requisição.
+            speaking_processamento.agendar(tarefas, session.get_bind(), sessao.id)
     except ErroSessao as erro:
         raise _erro_da_api(erro) from None
     return speaking_sessoes.visao_completa(session, sessao)

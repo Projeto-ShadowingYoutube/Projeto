@@ -9,7 +9,7 @@ from sqlmodel import Session
 
 from app.api import llm as rota_llm
 from app.models_speaking import SpeakingQuestion
-from app.services import speaking_arquivos
+from app.services import alinhamento, speaking_arquivos
 
 # Codec de cada formato que os navegadores gravam: Chrome → webm/Opus, Firefox → ogg/Opus.
 CODECS = {"webm": "libopus", "ogg": "libopus"}
@@ -61,3 +61,46 @@ def pasta_de_audios(tmp_path, monkeypatch):
     pasta = tmp_path / "speaking"
     monkeypatch.setattr(speaking_arquivos, "PASTA", pasta)
     return pasta
+
+
+def pytest_configure(config):
+    config.addinivalue_line("markers", "vosk_real: usa o modelo do Vosk de verdade (desliga o vosk_falso automático)")
+
+
+class VoskFalso:
+    """Substitui o Vosk da base (alinhamento.reconhecer e o carregamento do modelo) em todos os testes do Speaking:
+    o processamento em segundo plano nunca roda o modelo real. O resto do caminho (speaking_transcricao, métricas)
+    continua sendo o código de verdade.
+
+        vosk_falso.responder([("hello", 0.3, 0.6)])  # palavras da próxima transcrição (fila, uma por chamada)
+        vosk_falso.padrao = [...]                    # depois que a fila acaba (começa vazia: "sem fala")
+        vosk_falso.indisponivel = True               # o modelo não carrega (TranscricaoIndisponivel)
+        vosk_falso.chamadas                          # quantas transcrições foram feitas
+    """
+
+    def __init__(self):
+        self.fila, self.padrao, self.chamadas, self.indisponivel = [], [], 0, False
+
+    def responder(self, palavras):
+        self.fila.append(palavras)
+        return self
+
+    def carregar_modelo(self):
+        return None if self.indisponivel else object()
+
+    def reconhecer(self, pcm, vocabulario=None):
+        self.chamadas += 1
+        proxima = self.fila.pop(0) if self.fila else self.padrao
+        if isinstance(proxima, Exception):
+            raise proxima
+        return proxima
+
+
+@pytest.fixture(autouse=True)
+def vosk_falso(request, monkeypatch):
+    if request.node.get_closest_marker("vosk_real"):
+        return None
+    falso = VoskFalso()
+    monkeypatch.setattr(alinhamento, "_carregar_modelo", falso.carregar_modelo)
+    monkeypatch.setattr(alinhamento, "reconhecer", falso.reconhecer)
+    return falso

@@ -80,6 +80,7 @@ def test_texto_corrido():
 # --- Opcional: Vosk de verdade ---
 
 
+@pytest.mark.vosk_real
 @pytest.mark.skipif(not os.environ.get("VOSK_REAL"), reason="defina VOSK_REAL=<áudio com fala em inglês>")
 def test_vosk_real_transcreve_com_tempos_crescentes():
     pcm = transcricao.pcm_da_gravacao(Path(os.environ["VOSK_REAL"]))

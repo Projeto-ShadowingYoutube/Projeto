@@ -176,8 +176,8 @@ tudo ──► S9 Integração, navegador e entrega ao Membro 4
 | S1 | Modelos e migrações (0201 esquema, 0202 banco de perguntas) | — | ✅ concluído (`c7e7f98`) |
 | S2 | Transcrição (Vosk) e métricas | S1 | ✅ concluído (`1e7a1dc`) |
 | S3 | API da bateria (criar com cota, listar, ver; One Minute Talk; isolamento) | S1 | ✅ concluído (`e2f6a96`) |
-| S4 | Envio das respostas (multipart, 413, duração no servidor, ordem) | S3 | ✅ concluído, aguardando commit |
-| S5 | Processamento no fim da bateria (BackgroundTasks, recuperação, limpeza) | S2, S4 | pendente |
+| S4 | Envio das respostas (multipart, 413, duração no servidor, ordem) | S3 | ✅ concluído (`237295a`) |
+| S5 | Processamento no fim da bateria (BackgroundTasks, recuperação, limpeza) | S2, S4 | ✅ concluído, aguardando commit |
 | S6 | Avaliação pela LLM e reprocessar | S5 | pendente |
 | S7 | Tela da bateria (microfone, timers 15 s/60 s, gravação automática, envio) | S3, S4 | pendente |
 | S8 | Tela de resultado, erros, histórico, navbar e CSS | S5, S6, S7 | pendente |
@@ -256,7 +256,7 @@ máquina (sem Docker; Playwright não instalado). Vosk medido: 60 s de fala → 
 - **Próxima ação:** Etapa A do S4 (envio das respostas).
 
 #### S4 — Envio das respostas
-- **Status:** concluído (28/11/2026), aguardando commit.
+- **Status:** concluído (28/11/2026), commit `237295a`.
 - **Tarefas atendidas:** upload do Blob do MediaRecorder via multipart/form-data (lado do servidor); armazenamento
   das diferentes respostas de uma bateria.
 - **Arquivos:** `app/services/speaking_arquivos.py` e `app/services/speaking_respostas.py` (novos);
@@ -284,6 +284,40 @@ máquina (sem Docker; Playwright não instalado). Vosk medido: 60 s de fala → 
   teste de que cada envio ganha um temporário próprio. Nas duas, a mutação agora é detectada.
 - **Próxima ação:** Etapa A do S5 (processamento no fim da bateria).
 
+#### S5 — Processamento no fim da bateria
+- **Status:** concluído (28/11/2026), aguardando commit.
+- **Tarefas atendidas:** processamento somente após o término da bateria; persistência da transcrição e dos metadados
+  da tentativa (palavras com tempos, texto, métricas).
+- **Arquivos:** `app/services/speaking_processamento.py` (novo: `agendar`, `processar`, `recuperar_se_interrompida`,
+  `em_execucao`); `app/services/speaking_respostas.py` (`registrar` devolve se foi ele que passou a bateria para
+  `processando`); `app/api/speaking.py` (`BackgroundTasks` no envio; recuperação no `GET /sessions/{id}`);
+  `tests/speaking/conftest.py` (Vosk falso **automático** em todos os testes do Speaking + marcador `vosk_real`);
+  `tests/speaking/test_speaking_processamento.py` (novo); ajustes em `test_speaking_api_respostas.py` (o teste do S4
+  desliga o processamento) e `test_speaking_transcricao.py` (o teste opcional usa o marcador `vosk_real`). Base:
+  nenhum arquivo.
+- **Decisões:** `BackgroundTasks` com o **engine da própria requisição** (os testes trocam só a dependência
+  `get_session`; abrir `db.engine` na tarefa escreveria no banco real); marca "em execução" no `agendar`, antes da
+  resposta HTTP; commit por resposta e retomada (pula as já transcritas); semáforo de 2 transcrições; áudios apagados
+  só depois de tudo transcrito (em erro, ficam para reprocessar); recuperação ao consultar, com carência de 30 s
+  contada da última resposta enviada. No S6, a avaliação pela LLM entra antes de "concluida".
+- **Códigos gravados em `SpeakingSession.erro`:** `transcricao_indisponivel` (modelo do Vosk não carrega),
+  `audio_indisponivel` (o `<ordem>.pcm` sumiu), `erro_interno` (erro inesperado, com a stack no log),
+  `processamento_interrompido` (servidor reiniciado no meio).
+- **Testes:** 17 novos. Suíte: **363 ✔ / 3 pulados / 0 falhas**; `ruff` limpo; `test_base_protegida` verde;
+  cobertura dos arquivos do Speaking 100%; nenhum arquivo criado em `dados/` pelos testes.
+  **Mutações (14/14 detectadas, 2 depois de testes novos):** não apagar os áudios; Vosk indisponível como erro
+  interno; erro inesperado deixando preso; sem commit por resposta; transcrever de novo as já feitas; sem semáforo;
+  processar fora de `processando`; recuperação sem carência; recuperação ignorando "em execução"; não sair da lista
+  "em execução"; rota sem recuperação; agendar sem conferir o UPDATE do estado; agendar sem marcar "em execução";
+  concluída sem data.
+- **Problemas:** (1) com o processamento ligado, os testes do S4 passaram a rodar o **Vosk real** em segundo plano
+  (e um deles quebrou, porque os áudios passaram a ser apagados): criado o Vosk falso automático, e o teste do S4
+  desliga o processamento. (2) Dois testes meus usavam `monkeypatch.undo()`, que desfaz **todas** as substituições
+  (Vosk falso, pasta temporária); trocado por religar só o `processar` original. (3) Duas mutações passaram na
+  primeira rodada (agendar sem conferir o UPDATE; agendar sem marcar "em execução"): criados um teste da corrida no
+  `registrar` e um teste direto do `agendar`; agora ambas são detectadas.
+- **Próxima ação:** Etapa A do S6 (avaliação pela LLM e reprocessar).
+
 ## Testes
 
 (a preencher a cada bloco) Testes em `tests/speaking/`. A LLM é sempre a `llm_falsa`; o Vosk é substituído por um
@@ -299,6 +333,9 @@ Nenhuma. Só os pontos de encaixe do Membro 2 (`app/main.py`, `app/models.py`, `
 - **Atenção na integração:** `app/services/speaking_transcricao.py` chama `alinhamento._carregar_modelo()` (função
   interna da base, só chamada, não alterada) para separar "modelo indisponível" de "sem fala". Se ela for renomeada,
   `tests/speaking/test_speaking_transcricao.py` acusa.
+- **Processo único:** a lista de baterias "em execução" e o semáforo de transcrições ficam em memória
+  (`speaking_processamento.py`), como os downloads e as cotas da base. Com mais de um processo, a recuperação de
+  bateria presa poderia marcar como interrompida uma bateria que outro processo está transcrevendo (pendência do B16).
 
 (a preencher no S9) Previsto: nenhuma dependência nova (Vosk e FFmpeg já estão na base); nenhuma variável de
 ambiente nova; áudios temporários em `dados/speaking/`; migrações `0201` (esquema) e `0202` (dados), partindo da `0006`.

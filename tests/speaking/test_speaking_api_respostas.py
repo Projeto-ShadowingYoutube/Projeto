@@ -7,7 +7,7 @@ import pytest
 from sqlmodel import Session, select
 
 from app.models_speaking import ABANDONADA, PROCESSANDO, SpeakingAnswer, SpeakingSession
-from app.services import speaking_arquivos, speaking_respostas
+from app.services import speaking_arquivos, speaking_processamento, speaking_respostas
 from app.services.speaking_respostas import RespostaJaEnviada
 
 URL = "/api/speaking/sessions"
@@ -65,7 +65,9 @@ def test_envia_a_resposta_e_avanca_para_a_proxima(ana, gravacao_de_teste, pasta_
     assert (pasta_de_audios / str(bateria["id"]) / "1.pcm").stat().st_size == pytest.approx(96_000, rel=0.05)
 
 
-def test_a_ultima_resposta_coloca_a_bateria_em_processamento(ana, audio, pasta_de_audios):
+def test_a_ultima_resposta_coloca_a_bateria_em_processamento(ana, audio, pasta_de_audios, monkeypatch):
+    """Só o envio (S4): o processamento em segundo plano (S5) é desligado aqui para os áudios continuarem no disco."""
+    monkeypatch.setattr(speaking_processamento, "processar", lambda engine, sessao_id: None)
     bateria = criar(ana, 2)
     enviar(ana, bateria["id"], 1, audio)
 
