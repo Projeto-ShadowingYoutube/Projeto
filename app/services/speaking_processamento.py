@@ -2,8 +2,9 @@
 
     POST da última resposta ─► "processando" ─► agendar() ─► [depois da resposta HTTP] processar():
         para cada resposta ainda sem transcrição: <ordem>.pcm ─► Vosk (no máximo 2 ao mesmo tempo) ─► métricas
-        ─► commit por resposta ─► apaga os áudios ─► "concluida"
-    Falha: "erro" + código (os áudios ficam, para reprocessar). Nunca fica preso em "processando".
+        ─► commit por resposta ─► apaga os áudios ─► avaliação pela LLM (S6) ─► "concluida"
+    Falha na transcrição: "erro" + código (os áudios ficam). Falha da LLM: "erro" + código da LLM (transcrições
+    ficam). Nunca fica preso em "processando". reprocessar() (S6) põe de volta em "processando" e retoma.
 
 - Roda com o BackgroundTasks do FastAPI (DT1): depois da resposta HTTP, numa thread. Abre a PRÓPRIA sessão do banco,
   com o engine da requisição que agendou (nos testes, o banco de teste; em produção, o do app).
@@ -16,13 +17,13 @@ import threading
 from datetime import timedelta
 
 from fastapi import BackgroundTasks
-from sqlalchemy import func
+from sqlalchemy import func, update
 from sqlalchemy.engine import Engine
 from sqlmodel import Session, select
 
 from app.models import agora
 from app.models_speaking import CONCLUIDA, ERRO, PROCESSANDO, SpeakingAnswer, SpeakingSession
-from app.services import speaking_arquivos, speaking_metricas, speaking_transcricao
+from app.services import llm, speaking_arquivos, speaking_llm, speaking_metricas, speaking_transcricao
 
 logger = logging.getLogger("uvicorn.error")
 
@@ -68,11 +69,17 @@ def processar(engine: Engine, sessao_id: int) -> None:
                 return
             try:
                 _transcrever_pendentes(session, sessao)
+                # Tudo transcrito: o áudio não serve mais (reprocessar a avaliação usa a transcrição salva).
                 speaking_arquivos.apagar_sessao(sessao_id)
+                speaking_llm.avaliar(session, sessao)  # S6: uma chamada à LLM para a bateria inteira
                 _encerrar(session, sessao, CONCLUIDA, None)
             except _FalhaNoProcessamento as falha:
                 session.rollback()
                 _encerrar(session, sessao, ERRO, falha.codigo)
+            except llm.ErroLLM as erro:  # transcrições e métricas já estão salvas: reprocessar refaz só a avaliação
+                logger.warning("Speaking: avaliação da bateria %s falhou (%s)", sessao_id, erro.codigo)
+                session.rollback()
+                _encerrar(session, sessao, ERRO, erro.codigo)
             except Exception:
                 logger.exception("Speaking: erro inesperado ao processar a bateria %s", sessao_id)
                 session.rollback()
@@ -125,3 +132,47 @@ def recuperar_se_interrompida(session: Session, sessao: SpeakingSession) -> None
     if ultima is not None and agora() - ultima <= CARENCIA_INTERRUPCAO:
         return
     _encerrar(session, sessao, ERRO, PROCESSAMENTO_INTERROMPIDO)
+
+
+# --- Reprocessar (S6) ---
+
+MAX_REPROCESSAMENTOS = 3  # DS7: cada reprocessamento pode chamar a LLM sem gastar a cota diária
+NAO_REPROCESSAVEIS = {AUDIO_INDISPONIVEL}  # o áudio sumiu: tentar de novo daria o mesmo erro
+
+
+class NaoReprocessavel(Exception):
+    mensagem = "Esta bateria não pode ser processada de novo."
+
+
+class LimiteDeReprocessamentos(Exception):
+    mensagem = f"Esta bateria já foi processada de novo {MAX_REPROCESSAMENTOS} vezes. Comece uma nova bateria."
+
+
+def reprocessar(session: Session, tarefas: BackgroundTasks, sessao: SpeakingSession) -> None:
+    """Põe uma bateria com erro de volta em "processando" e agenda o processamento, que retoma de onde parou
+    (transcreve só o que falta e refaz a avaliação). Não gasta a cota diária; limite de MAX_REPROCESSAMENTOS."""
+    if sessao.estado != ERRO or sessao.erro in NAO_REPROCESSAVEIS:
+        raise NaoReprocessavel()
+    if sessao.reprocessamentos >= MAX_REPROCESSAMENTOS:
+        raise LimiteDeReprocessamentos()
+    # Marca "em execução" ANTES do commit: a última resposta foi enviada há tempo, e uma consulta entre o commit e o
+    # agendamento daria a bateria como interrompida (recuperar_se_interrompida).
+    with _cadeado:
+        _em_execucao.add(sessao.id)
+    try:
+        # UPDATE condicional: dois cliques ao mesmo tempo não agendam dois processamentos nem contam duas vezes.
+        mudou = session.exec(
+            update(SpeakingSession)
+            .where(SpeakingSession.id == sessao.id, SpeakingSession.estado == ERRO,
+                   SpeakingSession.reprocessamentos < MAX_REPROCESSAMENTOS)
+            .values(estado=PROCESSANDO, erro=None, reprocessamentos=SpeakingSession.reprocessamentos + 1)
+        )
+        session.commit()
+        if mudou.rowcount != 1:
+            raise NaoReprocessavel()
+    except BaseException:
+        with _cadeado:
+            _em_execucao.discard(sessao.id)
+        raise
+    session.refresh(sessao)
+    tarefas.add_task(processar, session.get_bind(), sessao.id)

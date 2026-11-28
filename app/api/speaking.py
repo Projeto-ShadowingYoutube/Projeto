@@ -18,6 +18,7 @@ from app.models import Usuario
 from app.models_speaking import SpeakingSession
 from app.schemas_speaking import NovaSessao, ResumoSessao, SessaoSpeaking
 from app.services import llm, speaking_processamento, speaking_respostas, speaking_sessoes
+from app.services.speaking_processamento import LimiteDeReprocessamentos, NaoReprocessavel
 from app.services.speaking_respostas import (
     BateriaEncerrada,
     ForaDeOrdem,
@@ -41,10 +42,12 @@ _ERROS = {
     GravacaoGrandeDemais: (413, "gravacao_grande_demais"),
     GravacaoIlegivel: (status.HTTP_400_BAD_REQUEST, "gravacao_ilegivel"),
     GravacaoLongaDemais: (status.HTTP_400_BAD_REQUEST, "gravacao_longa_demais"),
+    NaoReprocessavel: (status.HTTP_409_CONFLICT, "nao_reprocessavel"),
+    LimiteDeReprocessamentos: (status.HTTP_409_CONFLICT, "limite_de_reprocessamentos"),
 }
 
 
-def _erro_da_api(erro: ErroSessao) -> ErroDaApi:
+def _erro_da_api(erro: ErroSessao | NaoReprocessavel | LimiteDeReprocessamentos) -> ErroDaApi:
     status_http, codigo = _ERROS[type(erro)]
     return ErroDaApi(status_http, erro.mensagem, codigo=codigo)
 
@@ -117,5 +120,21 @@ def enviar_resposta(
             # Última resposta: transcrição e métricas depois da resposta HTTP (S5), com o engine desta requisição.
             speaking_processamento.agendar(tarefas, session.get_bind(), sessao.id)
     except ErroSessao as erro:
+        raise _erro_da_api(erro) from None
+    return speaking_sessoes.visao_completa(session, sessao)
+
+
+# Sem cota (a bateria já gastou a dela ao ser criada); limite de reprocessamentos por bateria (DS7). A IA precisa
+# estar configurada: sem ela, reprocessar daria o mesmo erro.
+@router.post(
+    "/sessions/{sessao_id}/reprocessar", response_model=SessaoSpeaking, status_code=status.HTTP_202_ACCEPTED,
+    dependencies=[Depends(exigir_llm_configurada)],
+)
+def reprocessar_sessao(
+    tarefas: BackgroundTasks, sessao: SpeakingSession = Depends(_sessao), session: Session = Depends(get_session),
+):
+    try:
+        speaking_processamento.reprocessar(session, tarefas, sessao)
+    except (NaoReprocessavel, LimiteDeReprocessamentos) as erro:
         raise _erro_da_api(erro) from None
     return speaking_sessoes.visao_completa(session, sessao)

@@ -16,6 +16,8 @@ from app.models import agora
 from app.models_speaking import CONCLUIDA, ERRO, PROCESSANDO, SpeakingAnswer, SpeakingSession
 from app.services import speaking_arquivos, speaking_processamento
 
+from .conftest import avaliacao_valida
+
 URL = "/api/speaking/sessions"
 PROCESSAR = speaking_processamento.processar  # o original, para religar depois de desligar num teste
 FALA_1 = [("i", 1.0, 1.2), ("like", 1.2, 1.5), ("music", 1.5, 2.0), ("a", 3.0, 3.1), ("lot", 3.1, 3.5)]
@@ -68,8 +70,9 @@ def mudar_sessao(engine, sessao_id, **campos):
 # --- Caminho feliz ---
 
 
-def test_bateria_completa_e_transcrita_medida_e_concluida(ana, audio, vosk_falso, pasta_de_audios):
+def test_bateria_completa_e_transcrita_medida_e_concluida(ana, audio, vosk_falso, pasta_de_audios, llm_falsa):
     vosk_falso.responder(FALA_1).responder(FALA_2)
+    llm_falsa.responder(avaliacao_valida([1, 2]))  # S6: as duas respostas têm fala
 
     corpo = responder_tudo(ana, audio)
 
@@ -144,7 +147,8 @@ def test_audio_sumido_e_audio_indisponivel(ana, audio, monkeypatch):
 # --- Retomada e disparo ---
 
 
-def test_retoma_sem_transcrever_de_novo_o_que_ja_foi_feito(ana, audio, vosk_falso, engine_teste, monkeypatch):
+def test_retoma_sem_transcrever_de_novo_o_que_ja_foi_feito(ana, audio, vosk_falso, engine_teste, monkeypatch,
+                                                           llm_falsa):
     monkeypatch.setattr(speaking_processamento, "processar", lambda engine, sessao_id: None)  # só o envio
     bateria = criar(ana, 2)
     enviar(ana, bateria["id"], 1, audio)
@@ -155,6 +159,7 @@ def test_retoma_sem_transcrever_de_novo_o_que_ja_foi_feito(ana, audio, vosk_fals
         session.add(resposta)
         session.commit()
     vosk_falso.responder(FALA_2)
+    llm_falsa.responder(avaliacao_valida([2]))  # S6: só a 2ª tem fala (a 1ª foi marcada com 0 palavras)
 
     PROCESSAR(engine_teste, bateria["id"])  # retomada (como fará o reprocessar do S6)
 

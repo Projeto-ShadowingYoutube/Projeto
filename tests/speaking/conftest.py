@@ -104,3 +104,18 @@ def vosk_falso(request, monkeypatch):
     monkeypatch.setattr(alinhamento, "_carregar_modelo", falso.carregar_modelo)
     monkeypatch.setattr(alinhamento, "reconhecer", falso.reconhecer)
     return falso
+
+
+def avaliacao_valida(ordens, notas=(7, 8, 6), resumo="Bom trabalho: fale com mais exemplos."):
+    """Uma resposta válida da LLM para as respostas `ordens` (para llm_falsa.responder)."""
+    fluencia, clareza, conteudo = notas
+    return {
+        "respostas": [
+            {"ordem": ordem,
+             "fluencia": {"nota": fluencia, "comentario": f"Fluência da resposta {ordem}."},
+             "clareza": {"nota": clareza, "comentario": f"Clareza da resposta {ordem}."},
+             "conteudo": {"nota": conteudo, "comentario": f"Conteúdo da resposta {ordem}."}}
+            for ordem in ordens
+        ],
+        "resumo": resumo,
+    }

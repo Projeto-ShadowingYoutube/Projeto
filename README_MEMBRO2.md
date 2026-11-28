@@ -41,6 +41,7 @@ responde **404**, igual a uma inexistente (`_sessao` em `app/api/speaking.py`). 
 | `POST /api/speaking/sessions` | `{"quantidade": 1–10}` (inteiro estrito; campo a mais → 422) | **201** `SessaoSpeaking` com as perguntas sorteadas | 422 `dados_invalidos`; 503 `llm_nao_configurada` (antes da cota); 429 `limite_de_desafios`; 503 `sem_perguntas` |
 | `GET /api/speaking/sessions` | — | `[ResumoSessao]`, da mais recente para a mais antiga | — |
 | `GET /api/speaking/sessions/{id}` | — | `SessaoSpeaking` | 404 |
+| `POST /api/speaking/sessions/{id}/reprocessar` | — | **202** `SessaoSpeaking` em `processando` (retoma: transcreve só o que falta e refaz a avaliação). **Não gasta a cota** | 404; 409 `nao_reprocessavel` (não está em `erro`, ou `audio_indisponivel`); 409 `limite_de_reprocessamentos` (3 por bateria, DS7); 503 `llm_nao_configurada` |
 | `POST /api/speaking/sessions/{id}/answers/{ordem}` | multipart: `gravacao` (arquivo webm/ogg do `MediaRecorder`) | **200** `SessaoSpeaking` atualizada (`proxima_ordem` avança; na última, `estado = "processando"`) | 404 (bateria de outra conta ou `ordem` fora de 1..N); 409 `bateria_encerrada` / `resposta_ja_enviada` / `fora_de_ordem`; 413 `gravacao_grande_demais`; 400 `gravacao_ilegivel` / `gravacao_longa_demais`; 422 sem o arquivo |
 
 **`SessaoSpeaking`:** `id`, `estado`, `quantidade_perguntas`, `one_minute_talk` (quantidade = 1), `criada_em`,
@@ -66,6 +67,16 @@ na mesma transação; as baterias `em_andamento` da conta viram `abandonada` (DS
 | 413 | `gravacao_grande_demais` | Arquivo acima de 5 MB |
 | 400 | `gravacao_ilegivel` | O FFmpeg não consegue ler o arquivo |
 | 400 | `gravacao_longa_demais` | Mais de 62 s (60 s + 2 s de tolerância), medidos no servidor pelo áudio convertido |
+| 409 | `nao_reprocessavel` | Reprocessar uma bateria que não está em `erro`, ou cujo erro é `audio_indisponivel` |
+| 409 | `limite_de_reprocessamentos` | A bateria já foi reprocessada 3 vezes (DS7) |
+
+**Códigos em `SessaoSpeaking.erro`** (a bateria em `erro`; não são respostas HTTP): `transcricao_indisponivel`,
+`audio_indisponivel`, `erro_interno`, `processamento_interrompido` (S5) e os da LLM (S6): `llm_indisponivel`,
+`llm_tempo_esgotado`, `llm_resposta_invalida`, `llm_nao_configurada`.
+
+**Avaliação (S6):** cada resposta avaliada tem `avaliacao = {fluencia, clareza, conteudo}`, cada um
+`{nota: 0–10, comentario}` (em português), e `nota_geral` = média dos três (calculada pelo servidor). A bateria tem o
+`resumo`. Respostas com menos de 3 palavras recebem nota 0 sem passar pela LLM.
 
 **Regras do envio (S4):** confere a bateria e a ordem **antes** de ler o arquivo; lê no máximo 5 MB + 1 byte;
 converte para PCM 16 kHz e mede a duração no servidor; grava num temporário em `dados/speaking/<sessão>/`; marca a
@@ -99,6 +110,7 @@ Usuario ──1:N──► SpeakingSession ──1:N──► SpeakingAnswer ─
 |---|---|---|
 | `0201` | esquema | As três tabelas. `down_revision = "0006"` (faixa 02xx) |
 | `0202` | dados | 30 perguntas originais, 10 por categoria. O downgrade apaga só elas e recusa (`BancoIncompativel`) se alguma estiver em uso |
+| `0203` | esquema | `speakingsession.reprocessamentos` (inteiro, `server_default 0`): limite de reprocessamentos (DS7, S6) |
 
 ## Decisões
 
@@ -117,6 +129,7 @@ Usuario ──1:N──► SpeakingSession ──1:N──► SpeakingAnswer ─
 | DS6 | 28/11/2026 | Instalar **Playwright + Chromium** (já em `requirements-dev.txt`) no S9, para o teste no navegador com microfone falso | Gratuito e já previsto no projeto |
 | DT1 | 28/11/2026 | Processamento com **`BackgroundTasks` do FastAPI** (roda depois da resposta HTTP), com no máximo 2 transcrições simultâneas | O `TestClient` espera a tarefa terminar: testes determinísticos, sem `sleep` |
 | DT2 | 28/11/2026 | Gravador próprio na página (não o `gravador.js`) e erros mostrados na própria tela (não o `mostrarErro`) | O `gravador.js` recusa gravar sem o reconhecimento de voz do navegador (Firefox); o modal de erro global leva ao Shadowing (o Membro 3 achou isso no W10.1) |
+| DS7 | 28/11/2026 | **No máximo 3 reprocessamentos por bateria**, contados numa coluna nova (migração `0203`) | Reprocessar pode chamar a LLM sem gastar a cota; mesmo padrão do Membro 3 (D4 dele) |
 | DT3 | 28/11/2026 | "Modelo do Vosk indisponível" é diferente de "resposta sem fala": consultar `alinhamento._carregar_modelo()` (só chamar, sem alterar) | `reconhecer` devolve `[]` nos dois casos |
 
 ## Plano e progresso
@@ -177,8 +190,8 @@ tudo ──► S9 Integração, navegador e entrega ao Membro 4
 | S2 | Transcrição (Vosk) e métricas | S1 | ✅ concluído (`1e7a1dc`) |
 | S3 | API da bateria (criar com cota, listar, ver; One Minute Talk; isolamento) | S1 | ✅ concluído (`e2f6a96`) |
 | S4 | Envio das respostas (multipart, 413, duração no servidor, ordem) | S3 | ✅ concluído (`237295a`) |
-| S5 | Processamento no fim da bateria (BackgroundTasks, recuperação, limpeza) | S2, S4 | ✅ concluído, aguardando commit |
-| S6 | Avaliação pela LLM e reprocessar | S5 | pendente |
+| S5 | Processamento no fim da bateria (BackgroundTasks, recuperação, limpeza) | S2, S4 | ✅ concluído (`7145b40`) |
+| S6 | Avaliação pela LLM e reprocessar | S5 | ✅ concluído, aguardando commit |
 | S7 | Tela da bateria (microfone, timers 15 s/60 s, gravação automática, envio) | S3, S4 | pendente |
 | S8 | Tela de resultado, erros, histórico, navbar e CSS | S5, S6, S7 | pendente |
 | S9 | Integração, navegador (Playwright) e entrega ao Membro 4 | tudo | pendente |
@@ -285,7 +298,7 @@ máquina (sem Docker; Playwright não instalado). Vosk medido: 60 s de fala → 
 - **Próxima ação:** Etapa A do S5 (processamento no fim da bateria).
 
 #### S5 — Processamento no fim da bateria
-- **Status:** concluído (28/11/2026), aguardando commit.
+- **Status:** concluído (28/11/2026), commit `7145b40`.
 - **Tarefas atendidas:** processamento somente após o término da bateria; persistência da transcrição e dos metadados
   da tentativa (palavras com tempos, texto, métricas).
 - **Arquivos:** `app/services/speaking_processamento.py` (novo: `agendar`, `processar`, `recuperar_se_interrompida`,
@@ -318,6 +331,37 @@ máquina (sem Docker; Playwright não instalado). Vosk medido: 60 s de fala → 
   `registrar` e um teste direto do `agendar`; agora ambas são detectadas.
 - **Próxima ação:** Etapa A do S6 (avaliação pela LLM e reprocessar).
 
+#### S6 — Avaliação pela LLM e reprocessar
+- **Status:** concluído (28/11/2026), aguardando commit.
+- **Tarefas atendidas:** envio de transcrição + métricas para avaliação por LLM; retorno estruturado de feedback de
+  fluência, clareza e conteúdo.
+- **Arquivos:** `app/services/speaking_llm.py` (novo: prompt, schemas, `modelo_para(ordens)`, `avaliar`);
+  `migrations/versions/0203_speaking_reprocessamentos.py` (novo); `app/models_speaking.py` (`reprocessamentos`);
+  `app/services/speaking_processamento.py` (avaliação depois da transcrição; falha da LLM → `erro` com o código dela;
+  `reprocessar`); `app/api/speaking.py` (rota `POST /sessions/{id}/reprocessar`, 202);
+  `tests/speaking/conftest.py` (`avaliacao_valida`); `tests/speaking/test_speaking_avaliacao.py` (novo); dois testes do
+  S5 passaram a preparar a resposta da LLM. Base: nenhum arquivo (o `llm.py` só é usado). Banco local migrado para a
+  0203 (backup criado).
+- **Decisões:** uma chamada por bateria; schema por bateria exigindo exatamente as ordens enviadas (a nova tentativa
+  do `llm.gerar_json` cobre o erro); respostas com menos de 3 palavras não vão à LLM (nota 0); sem fala nenhuma, zero
+  chamadas; média calculada pelo servidor; modelo e versão do prompt gravados; áudios apagados antes da LLM;
+  reprocessar sem cota, com limite de 3 (DS7), UPDATE condicional e marca "em execução" **antes** do commit (a última
+  resposta foi enviada há tempo, e a recuperação do S5 daria a bateria como interrompida no intervalo).
+- **Testes:** 25 novos. Suíte: **388 ✔ / 3 pulados / 0 falhas**; `ruff` limpo; `test_base_protegida` verde;
+  `test_protecao_api` cobre as 5 rotas do Speaking; cobertura dos arquivos do Speaking 100%.
+  **Mutações (17/17 detectadas, 1 depois de um teste novo):** sem exigir as ordens exatas; respostas sem fala à LLM;
+  mínimo de 1 palavra; soma no lugar da média; sem o aviso de transcrição automática; sem métricas na mensagem; sem
+  gravar o modelo; erro da LLM como erro interno; reprocessar sem limite; reprocessar de qualquer estado; reprocessar
+  áudio sumido; não contar o reprocessamento; marcar "em execução" depois do commit; corrida que não desmarca;
+  reprocessar sem exigir a IA; reprocessar gastando cota; migração sem valor padrão.
+- **Problemas:** (1) dois testes do S5 quebraram, como esperado: as respostas deles têm fala e agora a LLM é chamada;
+  passaram a preparar a resposta da `llm_falsa`. (2) Ao revisar o `reprocessar`, vi que marcar "em execução" só no
+  agendamento deixaria uma janela para a recuperação do S5 dar a bateria como interrompida; corrigido antes dos
+  testes (marca antes do commit). (3) A mutação "reprocessar de qualquer estado" passou na primeira rodada: o UPDATE
+  condicional recusava igual, mas tirava a marca "em execução" de uma bateria que estava de fato processando. Criado
+  o teste do clique durante o processamento; agora a mutação é detectada.
+- **Próxima ação:** Etapa A do S7 (tela da bateria).
+
 ## Testes
 
 (a preencher a cada bloco) Testes em `tests/speaking/`. A LLM é sempre a `llm_falsa`; o Vosk é substituído por um
@@ -338,4 +382,5 @@ Nenhuma. Só os pontos de encaixe do Membro 2 (`app/main.py`, `app/models.py`, `
   bateria presa poderia marcar como interrompida uma bateria que outro processo está transcrevendo (pendência do B16).
 
 (a preencher no S9) Previsto: nenhuma dependência nova (Vosk e FFmpeg já estão na base); nenhuma variável de
-ambiente nova; áudios temporários em `dados/speaking/`; migrações `0201` (esquema) e `0202` (dados), partindo da `0006`.
+ambiente nova; áudios temporários em `dados/speaking/`; migrações `0201` (esquema), `0202` (dados) e `0203`
+(esquema), partindo da `0006`.

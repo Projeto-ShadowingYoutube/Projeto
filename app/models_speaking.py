@@ -48,6 +48,7 @@ class SpeakingSession(SQLModel, table=True):
     criada_em: NaiveDatetime = Field(default_factory=agora)
     concluida_em: NaiveDatetime | None = None
     erro: str | None = None  # código da falha (ex.: "transcricao_indisponivel", "llm_indisponivel")
+    reprocessamentos: int = Field(default=0)  # quantas vezes a pessoa pediu "tentar de novo" (limite: DS7, S6)
 
     # Avaliação da bateria pela IA (preenchidos no S6).
     resumo: str | None = None
