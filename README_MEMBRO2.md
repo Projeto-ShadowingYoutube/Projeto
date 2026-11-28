@@ -41,6 +41,7 @@ responde **404**, igual a uma inexistente (`_sessao` em `app/api/speaking.py`). 
 | `POST /api/speaking/sessions` | `{"quantidade": 1–10}` (inteiro estrito; campo a mais → 422) | **201** `SessaoSpeaking` com as perguntas sorteadas | 422 `dados_invalidos`; 503 `llm_nao_configurada` (antes da cota); 429 `limite_de_desafios`; 503 `sem_perguntas` |
 | `GET /api/speaking/sessions` | — | `[ResumoSessao]`, da mais recente para a mais antiga | — |
 | `GET /api/speaking/sessions/{id}` | — | `SessaoSpeaking` | 404 |
+| `POST /api/speaking/sessions/{id}/answers/{ordem}` | multipart: `gravacao` (arquivo webm/ogg do `MediaRecorder`) | **200** `SessaoSpeaking` atualizada (`proxima_ordem` avança; na última, `estado = "processando"`) | 404 (bateria de outra conta ou `ordem` fora de 1..N); 409 `bateria_encerrada` / `resposta_ja_enviada` / `fora_de_ordem`; 413 `gravacao_grande_demais`; 400 `gravacao_ilegivel` / `gravacao_longa_demais`; 422 sem o arquivo |
 
 **`SessaoSpeaking`:** `id`, `estado`, `quantidade_perguntas`, `one_minute_talk` (quantidade = 1), `criada_em`,
 `concluida_em`, `erro`, `resumo`, `proxima_ordem` (próxima pergunta a responder; `null` se todas foram enviadas ou a
@@ -59,6 +60,18 @@ na mesma transação; as baterias `em_andamento` da conta viram `abandonada` (DS
 | Status | `codigo` | Quando |
 |---|---|---|
 | 503 | `sem_perguntas` | Menos perguntas ativas que o pedido (hoje há 30 e o máximo é 10). A cota já foi gasta nesse caso |
+| 409 | `bateria_encerrada` | Envio para bateria que não está `em_andamento` (abandonada, processando, concluída) |
+| 409 | `resposta_ja_enviada` | A resposta desta pergunta já foi enviada (inclusive dois envios simultâneos) |
+| 409 | `fora_de_ordem` | Envio pulando uma pergunta ainda não respondida |
+| 413 | `gravacao_grande_demais` | Arquivo acima de 5 MB |
+| 400 | `gravacao_ilegivel` | O FFmpeg não consegue ler o arquivo |
+| 400 | `gravacao_longa_demais` | Mais de 62 s (60 s + 2 s de tolerância), medidos no servidor pelo áudio convertido |
+
+**Regras do envio (S4):** confere a bateria e a ordem **antes** de ler o arquivo; lê no máximo 5 MB + 1 byte;
+converte para PCM 16 kHz e mede a duração no servidor; grava num temporário em `dados/speaking/<sessão>/`; marca a
+resposta com um UPDATE condicional (`enviada_em IS NULL`) e só então renomeia para `<ordem>.pcm` e faz o commit. Quem
+perde uma corrida recebe 409 e o temporário é descartado. Na última resposta, a bateria vai para `processando` (UPDATE
+condicional no estado: só uma requisição dispara o processamento do S5). Resposta sem fala (áudio legível) é aceita.
 
 ## Banco de dados
 
@@ -162,8 +175,8 @@ tudo ──► S9 Integração, navegador e entrega ao Membro 4
 |---|---|---|---|
 | S1 | Modelos e migrações (0201 esquema, 0202 banco de perguntas) | — | ✅ concluído (`c7e7f98`) |
 | S2 | Transcrição (Vosk) e métricas | S1 | ✅ concluído (`1e7a1dc`) |
-| S3 | API da bateria (criar com cota, listar, ver; One Minute Talk; isolamento) | S1 | ✅ concluído, aguardando commit |
-| S4 | Envio das respostas (multipart, 413, duração no servidor, ordem) | S3 | pendente |
+| S3 | API da bateria (criar com cota, listar, ver; One Minute Talk; isolamento) | S1 | ✅ concluído (`e2f6a96`) |
+| S4 | Envio das respostas (multipart, 413, duração no servidor, ordem) | S3 | ✅ concluído, aguardando commit |
 | S5 | Processamento no fim da bateria (BackgroundTasks, recuperação, limpeza) | S2, S4 | pendente |
 | S6 | Avaliação pela LLM e reprocessar | S5 | pendente |
 | S7 | Tela da bateria (microfone, timers 15 s/60 s, gravação automática, envio) | S3, S4 | pendente |
@@ -221,7 +234,7 @@ máquina (sem Docker; Playwright não instalado). Vosk medido: 60 s de fala → 
 - **Próxima ação:** Etapa A do S3 (API da bateria).
 
 #### S3 — API da bateria
-- **Status:** concluído (28/11/2026), aguardando commit.
+- **Status:** concluído (28/11/2026), commit `e2f6a96`.
 - **Tarefas atendidas:** endpoint para iniciar a bateria; configuração da quantidade de perguntas (API); modalidade
   One Minute Talk (API: quantidade 1); seleção das perguntas rápidas (sorteio).
 - **Arquivos:** `app/schemas_speaking.py`, `app/services/speaking_sessoes.py`, `app/api/speaking.py`,
@@ -241,6 +254,35 @@ máquina (sem Docker; Playwright não instalado). Vosk medido: 60 s de fala → 
   agora a detecta. (2) O script das mutações passou do tempo limite do terminal e terminou em segundo plano; os
   arquivos só foram tocados depois de ele restaurá-los (conferido byte a byte).
 - **Próxima ação:** Etapa A do S4 (envio das respostas).
+
+#### S4 — Envio das respostas
+- **Status:** concluído (28/11/2026), aguardando commit.
+- **Tarefas atendidas:** upload do Blob do MediaRecorder via multipart/form-data (lado do servidor); armazenamento
+  das diferentes respostas de uma bateria.
+- **Arquivos:** `app/services/speaking_arquivos.py` e `app/services/speaking_respostas.py` (novos);
+  `app/api/speaking.py` (rota de envio + tabela `_ERROS` exceção → status/código); `app/services/speaking_sessoes.py`
+  (apaga os áudios das baterias abandonadas, depois do commit); `tests/speaking/conftest.py` (fixture automática
+  `pasta_de_audios`: os testes nunca escrevem em `dados/speaking`); `tests/speaking/test_speaking_api_respostas.py`
+  (novo). Base: nenhum arquivo.
+- **Decisões:** guarda o PCM já convertido (o S5 não chama o FFmpeg de novo); confere bateria, dono, ordem e repetição
+  **antes** de ler o arquivo; UPDATE condicional + temporário renomeado no fim (corrida segura); ordem obrigatória;
+  resposta sem fala é aceita; tolerância de 2 s além dos 60. **Mudança em relação à Etapa A:** a rota é `def` (não
+  `async`): o FastAPI a roda numa thread, então ler o arquivo, o FFmpeg e o banco (síncrono) não bloqueiam o servidor,
+  sem precisar de `to_thread`. O 413 usa o número (a constante `HTTP_413_REQUEST_ENTITY_TOO_LARGE` está obsoleta e
+  gerava aviso).
+- **Testes:** 25 novos (webm e ogg reais; última resposta → `processando`; One Minute Talk; silêncio aceito; 413;
+  ilegível; 63 s recusado e 61,5 s aceito; sem arquivo 422; repetida, fora de ordem, ordem inexistente, abandonada, em
+  processamento; outra conta 404 sem gravar nada; abandono apaga os áudios só da conta; corrida simulada; recusas sem
+  converter; temporários distintos). Suíte: **346 ✔ / 3 pulados / 0 falhas**; `ruff` limpo; `test_base_protegida`
+  verde; cobertura dos arquivos do Speaking 100%.
+  **Mutações (11/11 detectadas, 2 depois de testes novos):** sem limite de duração; sem tolerância; sem limite de
+  tamanho; sem conferir a ordem; sem conferir o estado; UPDATE sem condição; temporário não descartado; nunca vai para
+  `processando`; abandono não apaga os áudios; arquivo temporário com nome fixo; sem conferir a repetição antes de ler.
+- **Problemas:** duas mutações passaram na primeira rodada. (1) "Sem conferir se já foi enviada": o UPDATE condicional
+  recusava do mesmo jeito, mas depois de converter o arquivo; criado o teste de que envios recusados pela conferência
+  não chamam o FFmpeg. (2) "Temporário com nome fixo": o teste de corrida é sequencial e não via a colisão; criado o
+  teste de que cada envio ganha um temporário próprio. Nas duas, a mutação agora é detectada.
+- **Próxima ação:** Etapa A do S5 (processamento no fim da bateria).
 
 ## Testes
 

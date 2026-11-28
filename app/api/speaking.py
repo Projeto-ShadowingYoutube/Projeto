@@ -4,7 +4,10 @@ Todas exigem login (dependência no router). Cada conta só enxerga as próprias
 404, igual a uma que não existe (conferido num lugar só, em _sessao). As regras ficam em services/speaking_*.py;
 aqui só a tradução para HTTP.
 """
-from fastapi import APIRouter, Depends, HTTPException, status
+import tempfile
+from pathlib import Path
+
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
 from sqlmodel import Session
 
 from app.api.auth import usuario_atual
@@ -14,10 +17,36 @@ from app.erros import ErroDaApi
 from app.models import Usuario
 from app.models_speaking import SpeakingSession
 from app.schemas_speaking import NovaSessao, ResumoSessao, SessaoSpeaking
-from app.services import llm, speaking_sessoes
-from app.services.speaking_sessoes import SemPerguntas
+from app.services import llm, speaking_respostas, speaking_sessoes
+from app.services.speaking_respostas import (
+    BateriaEncerrada,
+    ForaDeOrdem,
+    GravacaoGrandeDemais,
+    GravacaoIlegivel,
+    GravacaoLongaDemais,
+    RespostaInexistente,
+    RespostaJaEnviada,
+)
+from app.services.speaking_sessoes import ErroSessao, SemPerguntas
 
 router = APIRouter(prefix="/api/speaking", tags=["speaking"], dependencies=[Depends(usuario_atual)])
+
+# Exceção do serviço → (status, codigo). Códigos próprios documentados no README_MEMBRO2.md.
+_ERROS = {
+    SemPerguntas: (status.HTTP_503_SERVICE_UNAVAILABLE, "sem_perguntas"),
+    RespostaInexistente: (status.HTTP_404_NOT_FOUND, "nao_encontrado"),
+    BateriaEncerrada: (status.HTTP_409_CONFLICT, "bateria_encerrada"),
+    RespostaJaEnviada: (status.HTTP_409_CONFLICT, "resposta_ja_enviada"),
+    ForaDeOrdem: (status.HTTP_409_CONFLICT, "fora_de_ordem"),
+    GravacaoGrandeDemais: (413, "gravacao_grande_demais"),
+    GravacaoIlegivel: (status.HTTP_400_BAD_REQUEST, "gravacao_ilegivel"),
+    GravacaoLongaDemais: (status.HTTP_400_BAD_REQUEST, "gravacao_longa_demais"),
+}
+
+
+def _erro_da_api(erro: ErroSessao) -> ErroDaApi:
+    status_http, codigo = _ERROS[type(erro)]
+    return ErroDaApi(status_http, erro.mensagem, codigo=codigo)
 
 
 def exigir_llm_configurada() -> None:
@@ -47,7 +76,7 @@ def criar_sessao(
     try:
         sessao = speaking_sessoes.criar(session, usuario, dados.quantidade)
     except SemPerguntas as erro:
-        raise ErroDaApi(status.HTTP_503_SERVICE_UNAVAILABLE, erro.mensagem, codigo="sem_perguntas") from None
+        raise _erro_da_api(erro) from None
     return speaking_sessoes.visao_completa(session, sessao)
 
 
@@ -58,4 +87,29 @@ def listar_sessoes(usuario: Usuario = Depends(usuario_atual), session: Session =
 
 @router.get("/sessions/{sessao_id}", response_model=SessaoSpeaking)
 def obter_sessao(sessao: SpeakingSession = Depends(_sessao), session: Session = Depends(get_session)):
+    return speaking_sessoes.visao_completa(session, sessao)
+
+
+# Rota "def" (e não async): o FastAPI a roda numa thread, então ler o arquivo, chamar o FFmpeg e usar o banco não
+# bloqueiam o servidor.
+@router.post("/sessions/{sessao_id}/answers/{ordem}", response_model=SessaoSpeaking)
+def enviar_resposta(
+    ordem: int,
+    gravacao: UploadFile = File(description="Áudio gravado pelo navegador (webm/ogg com Opus), até 60 s"),
+    sessao: SpeakingSession = Depends(_sessao),
+    session: Session = Depends(get_session),
+):
+    try:
+        resposta = speaking_respostas.conferir_envio(session, sessao, ordem)
+        # Lê no máximo o limite + 1 byte: dá para responder 413 sem carregar um arquivo enorme na memória.
+        dados = gravacao.file.read(speaking_respostas.TAMANHO_MAXIMO + 1)
+        if len(dados) > speaking_respostas.TAMANHO_MAXIMO:
+            raise GravacaoGrandeDemais()
+        with tempfile.NamedTemporaryFile(suffix=".audio") as arquivo:
+            arquivo.write(dados)
+            arquivo.flush()
+            pcm = speaking_respostas.converter(Path(arquivo.name))
+        speaking_respostas.registrar(session, sessao, resposta, pcm)
+    except ErroSessao as erro:
+        raise _erro_da_api(erro) from None
     return speaking_sessoes.visao_completa(session, sessao)

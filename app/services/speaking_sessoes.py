@@ -1,4 +1,4 @@
-"""Regras da bateria do Speaking (Membro 2, S3): criar com sorteio, listar e montar a visão completa.
+"""Regras da bateria do Speaking (Membro 2, S3/S4): criar com sorteio, listar e montar a visão completa.
 
 Sem FastAPI: as rotas (app/api/speaking.py) só traduzem as exceções daqui para HTTP.
 """
@@ -13,6 +13,7 @@ from app.models_speaking import (
     SpeakingQuestion,
     SpeakingSession,
 )
+from app.services import speaking_arquivos
 
 
 class ErroSessao(Exception):
@@ -53,7 +54,7 @@ def criar(session: Session, usuario: Usuario, quantidade: int) -> SpeakingSessio
     """Nova bateria com `quantidade` perguntas sorteadas (1 = One Minute Talk). Cria a sessão e uma resposta vazia
     por pergunta, numa transação só: as perguntas ficam fixas mesmo que a página seja recarregada."""
     perguntas = sortear_perguntas(session, quantidade)
-    abandonar_em_andamento(session, usuario)
+    abandonadas = [antiga.id for antiga in abandonar_em_andamento(session, usuario)]
     sessao = SpeakingSession(usuario_id=usuario.id, quantidade_perguntas=quantidade)
     session.add(sessao)
     session.flush()  # gera o id da sessão para as respostas
@@ -62,6 +63,8 @@ def criar(session: Session, usuario: Usuario, quantidade: int) -> SpeakingSessio
         for ordem, pergunta in enumerate(perguntas, start=1)
     ])
     session.commit()
+    for sessao_id in abandonadas:  # só depois do commit: se algo falhar antes, os áudios continuam lá
+        speaking_arquivos.apagar_sessao(sessao_id)
     session.refresh(sessao)
     return sessao
 

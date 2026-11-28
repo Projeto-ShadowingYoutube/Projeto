@@ -9,6 +9,7 @@ from sqlmodel import Session
 
 from app.api import llm as rota_llm
 from app.models_speaking import SpeakingQuestion
+from app.services import speaking_arquivos
 
 # Codec de cada formato que os navegadores gravam: Chrome → webm/Opus, Firefox → ogg/Opus.
 CODECS = {"webm": "libopus", "ogg": "libopus"}
@@ -52,3 +53,11 @@ def perguntas(engine_teste) -> list[SpeakingQuestion]:
             session.refresh(pergunta)
         session.expunge_all()
         return criadas
+
+
+@pytest.fixture(autouse=True)
+def pasta_de_audios(tmp_path, monkeypatch):
+    """Os áudios das respostas vão para um diretório temporário do teste, nunca para o dados/speaking real."""
+    pasta = tmp_path / "speaking"
+    monkeypatch.setattr(speaking_arquivos, "PASTA", pasta)
+    return pasta
