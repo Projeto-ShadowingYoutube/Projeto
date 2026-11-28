@@ -134,8 +134,8 @@ tudo ──► S9 Integração, navegador e entrega ao Membro 4
 
 | ID | Bloco | Depende de | Status |
 |---|---|---|---|
-| S1 | Modelos e migrações (0201 esquema, 0202 banco de perguntas) | — | ✅ concluído, aguardando commit |
-| S2 | Transcrição (Vosk) e métricas | S1 | pendente |
+| S1 | Modelos e migrações (0201 esquema, 0202 banco de perguntas) | — | ✅ concluído (`c7e7f98`) |
+| S2 | Transcrição (Vosk) e métricas | S1 | ✅ concluído, aguardando commit |
 | S3 | API da bateria (criar com cota, listar, ver; One Minute Talk; isolamento) | S1 | pendente |
 | S4 | Envio das respostas (multipart, 413, duração no servidor, ordem) | S3 | pendente |
 | S5 | Processamento no fim da bateria (BackgroundTasks, recuperação, limpeza) | S2, S4 | pendente |
@@ -151,7 +151,9 @@ tudo ──► S9 Integração, navegador e entrega ao Membro 4
 máquina (sem Docker; Playwright não instalado). Vosk medido: 60 s de fala → 4,2 s de transcrição, pico de 289 MB.
 
 #### S1 — Modelos e migrações
-- **Status:** concluído (28/11/2026), aguardando commit.
+- **Status:** concluído (28/11/2026), commit `c7e7f98`. Banco local: o `dados/estudos.db` antigo (0002, decks sem
+  dono) foi movido para `dados/backup/estudos-antes-do-S1-0002-decks-sem-dono.db` (opção "a" do usuário) e um banco
+  novo foi criado pelo `app.migrar`, já na 0202 com as 30 perguntas.
 - **Tarefas atendidas:** modelagem de SpeakingSession, SpeakingQuestion e SpeakingAnswer; banco das perguntas rápidas
   (o sorteio fica no S3).
 - **Arquivos:** `app/models_speaking.py` (novo), `migrations/versions/0201_speaking_challenge.py` (novo, gerado pelo
@@ -172,6 +174,26 @@ máquina (sem Docker; Playwright não instalado). Vosk medido: 60 s de fala → 
   0006 → 0202, 30 perguntas.
 - **Próxima ação:** Etapa A do S2 (transcrição com Vosk e métricas).
 
+#### S2 — Transcrição (Vosk) e métricas
+- **Status:** concluído (28/11/2026), aguardando commit.
+- **Tarefas atendidas:** pipeline de transcrição (Vosk, DM1); extração das métricas (duração, palavras por minuto,
+  pausas, % do tempo).
+- **Arquivos (todos novos):** `app/services/speaking_transcricao.py` (`pcm_da_gravacao`, `duracao`, `transcrever`,
+  `texto`; exceções `GravacaoIlegivel` e `TranscricaoIndisponivel`), `app/services/speaking_metricas.py` (`calcular`),
+  `tests/speaking/conftest.py` (fixture `gravacao_de_teste`: webm/ogg reais gerados pelo FFmpeg),
+  `tests/speaking/test_speaking_metricas.py`, `tests/speaking/test_speaking_transcricao.py`. Base: nenhum arquivo.
+- **Decisões:** métricas como funções puras (recalculáveis a partir de `palavras`); "% do tempo" mede o trecho falado
+  e a espera até começar fica em `inicio_fala`; pausa = intervalo **maior** que 0,5 s; "sem modelo" lança
+  `TranscricaoIndisponivel` em vez de devolver `[]` (DT3); `texto()` junta as palavras (o Vosk não pontua).
+- **Testes:** 20 novos (+1 opcional `VOSK_REAL`). Suíte: **295 ✔ / 3 pulados / 0 falhas**; `ruff` limpo;
+  `test_base_protegida` verde; cobertura dos dois serviços 100%. `VOSK_REAL` com 60 s de fala real: ✔.
+  **Mutações (8/8 detectadas):** pausa com `>=`; sem teto de 100%; sem ordenar; ppm pelo limite; sem conferir o
+  modelo; erro do FFmpeg não convertido; bytes por segundo errado; PCM vazio chamando o Vosk.
+- **Problemas:** na mutação "bytes por segundo errado", o teste `test_duracao_pelo_tamanho_do_pcm` passava, porque
+  calculava o esperado com a própria constante do código; corrigido para um número fixo (64.000 bytes = 2 s) e agora
+  falha com a mutação.
+- **Próxima ação:** Etapa A do S3 (API da bateria).
+
 ## Testes
 
 (a preencher a cada bloco) Testes em `tests/speaking/`. A LLM é sempre a `llm_falsa`; o Vosk é substituído por um
@@ -183,6 +205,10 @@ Nenhuma. Só os pontos de encaixe do Membro 2 (`app/main.py`, `app/models.py`, `
 `app/templates/base.html`).
 
 ## Para o Membro 4
+
+- **Atenção na integração:** `app/services/speaking_transcricao.py` chama `alinhamento._carregar_modelo()` (função
+  interna da base, só chamada, não alterada) para separar "modelo indisponível" de "sem fala". Se ela for renomeada,
+  `tests/speaking/test_speaking_transcricao.py` acusa.
 
 (a preencher no S9) Previsto: nenhuma dependência nova (Vosk e FFmpeg já estão na base); nenhuma variável de
 ambiente nova; áudios temporários em `dados/speaking/`; migrações `0201` (esquema) e `0202` (dados), partindo da `0006`.
