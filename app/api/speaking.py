@@ -7,11 +7,13 @@ aqui só a tradução para HTTP.
 import tempfile
 from pathlib import Path
 
-from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, UploadFile, status
+from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Request, UploadFile, status
+from fastapi.responses import HTMLResponse
 from sqlmodel import Session
 
-from app.api.auth import usuario_atual
+from app.api.auth import usuario_atual, usuario_opcional
 from app.api.llm import exigir_cota
+from app.api.paginas import pagina_protegida
 from app.db import get_session
 from app.erros import ErroDaApi
 from app.models import Usuario
@@ -31,6 +33,13 @@ from app.services.speaking_respostas import (
 from app.services.speaking_sessoes import ErroSessao, SemPerguntas
 
 router = APIRouter(prefix="/api/speaking", tags=["speaking"], dependencies=[Depends(usuario_atual)])
+# Página HTML (navegação pelo HTMX). Sem login, pagina_protegida leva ao /login?proximo=/speaking.
+paginas = APIRouter(default_response_class=HTMLResponse, include_in_schema=False)
+
+
+@paginas.get("/speaking")
+def pagina_speaking(request: Request, usuario: Usuario | None = Depends(usuario_opcional)):
+    return pagina_protegida(request, usuario, "speaking.html")
 
 # Exceção do serviço → (status, codigo). Códigos próprios documentados no README_MEMBRO2.md.
 _ERROS = {

@@ -13,7 +13,16 @@ As perguntas são de conversação geral (estilo IELTS/TOEFL Speaking), de um ba
 
 ## Como usar
 
-(a preencher no S8)
+1. Tenha a `LLM_CHAVE` no `.env` (sem ela, a página explica que a IA não está configurada e não deixa começar).
+2. Rode o app (`python -m uvicorn app.main:app --reload`), entre com a sua conta e abra **`/speaking`**.
+3. Escolha **One Minute Talk** (1 pergunta), **3** ou **5** perguntas e clique em **Começar bateria**. O navegador
+   pede o microfone (se você negar, nenhum desafio da cota é gasto).
+4. Para cada pergunta: **15 s para se preparar**; a gravação **começa sozinha** e **para sozinha em 60 s** (ou no
+   botão **Terminar resposta**). A resposta é enviada e a próxima pergunta aparece.
+5. Depois da última resposta, a tela mostra "Processando…". (O resultado na tela vem no S8.)
+
+Recarregar a página no meio da bateria mostra **Continuar a bateria** (a URL guarda `?bateria=ID`). Sair da página
+desliga o microfone. Funciona no Chrome, no Edge e no Firefox (a transcrição é no servidor).
 
 ## Arquitetura
 
@@ -191,8 +200,8 @@ tudo ──► S9 Integração, navegador e entrega ao Membro 4
 | S3 | API da bateria (criar com cota, listar, ver; One Minute Talk; isolamento) | S1 | ✅ concluído (`e2f6a96`) |
 | S4 | Envio das respostas (multipart, 413, duração no servidor, ordem) | S3 | ✅ concluído (`237295a`) |
 | S5 | Processamento no fim da bateria (BackgroundTasks, recuperação, limpeza) | S2, S4 | ✅ concluído (`7145b40`) |
-| S6 | Avaliação pela LLM e reprocessar | S5 | ✅ concluído, aguardando commit |
-| S7 | Tela da bateria (microfone, timers 15 s/60 s, gravação automática, envio) | S3, S4 | pendente |
+| S6 | Avaliação pela LLM e reprocessar | S5 | ✅ concluído (`3633af9`) |
+| S7 | Tela da bateria (microfone, timers 15 s/60 s, gravação automática, envio) | S3, S4 | ✅ implementado, aguardando o teste manual e o commit |
 | S8 | Tela de resultado, erros, histórico, navbar e CSS | S5, S6, S7 | pendente |
 | S9 | Integração, navegador (Playwright) e entrega ao Membro 4 | tudo | pendente |
 
@@ -332,7 +341,7 @@ máquina (sem Docker; Playwright não instalado). Vosk medido: 60 s de fala → 
 - **Próxima ação:** Etapa A do S6 (avaliação pela LLM e reprocessar).
 
 #### S6 — Avaliação pela LLM e reprocessar
-- **Status:** concluído (28/11/2026), aguardando commit.
+- **Status:** concluído (28/11/2026), commit `3633af9`.
 - **Tarefas atendidas:** envio de transcrição + métricas para avaliação por LLM; retorno estruturado de feedback de
   fluência, clareza e conteúdo.
 - **Arquivos:** `app/services/speaking_llm.py` (novo: prompt, schemas, `modelo_para(ordens)`, `avaliar`);
@@ -361,6 +370,36 @@ máquina (sem Docker; Playwright não instalado). Vosk medido: 60 s de fala → 
   condicional recusava igual, mas tirava a marca "em execução" de uma bateria que estava de fato processando. Criado
   o teste do clique durante o processamento; agora a mutação é detectada.
 - **Próxima ação:** Etapa A do S7 (tela da bateria).
+
+#### S7 — Tela da bateria
+- **Status:** implementado (28/11/2026); testes automáticos verdes; **teste manual no navegador pendente** (usuário);
+  aguardando commit.
+- **Tarefas atendidas:** interface de Speaking; timer de preparação de 15 s; timer de resposta de 60 s; início
+  automático da gravação ao fim do preparo; encerramento automático ao atingir o limite; quantidade de perguntas e One
+  Minute Talk na tela; upload do Blob via multipart (lado do navegador).
+- **Arquivos (novos):** `app/templates/paginas/speaking.html` (telas `inicio`, `bateria`, `retomar`, `processando`,
+  cada uma com `[data-erro]`), `app/static/js/paginas/speaking.js`, `app/static/js/componentes/speaking-gravador.js`
+  (microfone + `MediaRecorder`; webm no Chrome, ogg no Firefox), `app/static/js/nucleo/api-speaking.js`,
+  `app/static/css/speaking.css`, `tests/speaking/test_speaking_paginas.py`. **Alterados:** `app/api/speaking.py`
+  (router `paginas`, `GET /speaking` com `pagina_protegida`). **Encaixes:** `app/main.py` (`speaking.paginas`),
+  `app/static/js/main.js` (1 linha), `app/templates/base.html` (1 linha, CSS).
+- **Decisões:** microfone pedido **antes** de criar a bateria (negar não gasta cota); um pedido de microfone por
+  bateria (fica aberto entre as perguntas: a gravação começa sozinha); a resposta gravada fica guardada até o servidor
+  confirmar ("Tentar enviar de novo" sem regravar); `resposta_ja_enviada`/`fora_de_ordem` → recarrega a bateria e segue
+  de onde o servidor está; bateria na URL (`?bateria=ID`) e tela "Continuar a bateria" (o microfone só pode ser pedido
+  a partir de um clique); erros na própria tela (DT2); limpeza ao sair (timers, gravação e microfone).
+- **Testes:** 16 novos (login/redirecionamento, telas e espaços de erro, opções 1/3/5, CSS e JS na página, arquivos
+  servidos, sem `innerHTML` no código, imports apontando para arquivos e nomes que existem, tempos da tela × servidor).
+  Sintaxe dos 3 arquivos JS conferida com `deno lint` (o Deno está na venv). Suíte: **404 ✔ / 3 pulados / 0 falhas**;
+  `ruff` limpo; `test_base_protegida` verde. **Mutações (10/10 detectadas):** sem o import no `main.js`; sem o router
+  da página; sem o CSS; tela sem espaço de erro; `innerHTML` na pergunta; preparo de 10 s; import com caminho errado;
+  import de nome inexistente; página sem login; opção de quantidade trocada.
+- **Não testado automaticamente:** o fluxo na tela (microfone, timers, gravação, envio, retomada) — não há Node nem
+  Playwright instalados para isso. Fica para o teste manual do usuário agora e para o teste no navegador com microfone
+  falso no S9 (DS6).
+- **Problemas:** o teste "sem innerHTML" achou a palavra num **comentário** ("nunca innerHTML"); passou a olhar só o
+  código.
+- **Próxima ação:** teste manual do usuário; depois, Etapa A do S8.
 
 ## Testes
 

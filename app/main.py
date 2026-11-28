@@ -32,7 +32,7 @@ def _rotas_das_features() -> list:
 
     # Membro 2 (Speaking)
     from app.api import speaking
-    rotas += [speaking.router]
+    rotas += [speaking.router, speaking.paginas]
 
     # Membro 3 (Writing)
 
