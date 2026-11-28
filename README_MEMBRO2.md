@@ -32,7 +32,33 @@ Ferramentas, todas já presentes no projeto e gratuitas:
 
 ## API
 
-(a preencher a partir do S3)
+Todas as rotas exigem login (`APIRouter(..., dependencies=[Depends(usuario_atual)])`). Bateria de outra conta
+responde **404**, igual a uma inexistente (`_sessao` em `app/api/speaking.py`). Erros no formato padrão
+`{detail, codigo}`.
+
+| Rota | Entrada | Saída | Erros |
+|---|---|---|---|
+| `POST /api/speaking/sessions` | `{"quantidade": 1–10}` (inteiro estrito; campo a mais → 422) | **201** `SessaoSpeaking` com as perguntas sorteadas | 422 `dados_invalidos`; 503 `llm_nao_configurada` (antes da cota); 429 `limite_de_desafios`; 503 `sem_perguntas` |
+| `GET /api/speaking/sessions` | — | `[ResumoSessao]`, da mais recente para a mais antiga | — |
+| `GET /api/speaking/sessions/{id}` | — | `SessaoSpeaking` | 404 |
+
+**`SessaoSpeaking`:** `id`, `estado`, `quantidade_perguntas`, `one_minute_talk` (quantidade = 1), `criada_em`,
+`concluida_em`, `erro`, `resumo`, `proxima_ordem` (próxima pergunta a responder; `null` se todas foram enviadas ou a
+bateria não está em andamento) e `respostas[]` com `ordem`, `pergunta {id, categoria, texto}`, `enviada`,
+`duracao_gravacao`, `transcricao`, `metricas`, `avaliacao`, `nota_geral`.
+
+**`ResumoSessao`:** `id`, `estado`, `quantidade_perguntas`, `one_minute_talk`, `criada_em`, `concluida_em`,
+`nota_geral` (média das respostas avaliadas; `null` enquanto não há avaliação).
+
+**Regras da criação:** a IA precisa estar configurada (conferido **antes** da cota, para um servidor sem chave não
+gastar o desafio); sorteio de N perguntas **ativas e distintas** (`func.random()`); as N respostas são criadas vazias
+na mesma transação; as baterias `em_andamento` da conta viram `abandonada` (DS5) só quando a nova é criada com sucesso.
+
+**Códigos próprios:**
+
+| Status | `codigo` | Quando |
+|---|---|---|
+| 503 | `sem_perguntas` | Menos perguntas ativas que o pedido (hoje há 30 e o máximo é 10). A cota já foi gasta nesse caso |
 
 ## Banco de dados
 
@@ -135,8 +161,8 @@ tudo ──► S9 Integração, navegador e entrega ao Membro 4
 | ID | Bloco | Depende de | Status |
 |---|---|---|---|
 | S1 | Modelos e migrações (0201 esquema, 0202 banco de perguntas) | — | ✅ concluído (`c7e7f98`) |
-| S2 | Transcrição (Vosk) e métricas | S1 | ✅ concluído, aguardando commit |
-| S3 | API da bateria (criar com cota, listar, ver; One Minute Talk; isolamento) | S1 | pendente |
+| S2 | Transcrição (Vosk) e métricas | S1 | ✅ concluído (`1e7a1dc`) |
+| S3 | API da bateria (criar com cota, listar, ver; One Minute Talk; isolamento) | S1 | ✅ concluído, aguardando commit |
 | S4 | Envio das respostas (multipart, 413, duração no servidor, ordem) | S3 | pendente |
 | S5 | Processamento no fim da bateria (BackgroundTasks, recuperação, limpeza) | S2, S4 | pendente |
 | S6 | Avaliação pela LLM e reprocessar | S5 | pendente |
@@ -175,7 +201,7 @@ máquina (sem Docker; Playwright não instalado). Vosk medido: 60 s de fala → 
 - **Próxima ação:** Etapa A do S2 (transcrição com Vosk e métricas).
 
 #### S2 — Transcrição (Vosk) e métricas
-- **Status:** concluído (28/11/2026), aguardando commit.
+- **Status:** concluído (28/11/2026), commit `1e7a1dc`.
 - **Tarefas atendidas:** pipeline de transcrição (Vosk, DM1); extração das métricas (duração, palavras por minuto,
   pausas, % do tempo).
 - **Arquivos (todos novos):** `app/services/speaking_transcricao.py` (`pcm_da_gravacao`, `duracao`, `transcrever`,
@@ -193,6 +219,28 @@ máquina (sem Docker; Playwright não instalado). Vosk medido: 60 s de fala → 
   calculava o esperado com a própria constante do código; corrigido para um número fixo (64.000 bytes = 2 s) e agora
   falha com a mutação.
 - **Próxima ação:** Etapa A do S3 (API da bateria).
+
+#### S3 — API da bateria
+- **Status:** concluído (28/11/2026), aguardando commit.
+- **Tarefas atendidas:** endpoint para iniciar a bateria; configuração da quantidade de perguntas (API); modalidade
+  One Minute Talk (API: quantidade 1); seleção das perguntas rápidas (sorteio).
+- **Arquivos:** `app/schemas_speaking.py`, `app/services/speaking_sessoes.py`, `app/api/speaking.py`,
+  `tests/speaking/test_speaking_api_sessoes.py` (novos); `tests/speaking/conftest.py` (cota zerada a cada teste e
+  fixture `perguntas`); **encaixe:** 2 linhas em `app/main.py` (`from app.api import speaking` /
+  `rotas += [speaking.router]`). O router da página entra no S7.
+- **Decisões:** dependências na ordem IA configurada → cota (503 não gasta desafio); `quantidade` com `strict=True`
+  ("3", 2.5 e `true` → 422); `proxima_ordem` para a tela retomar a bateria depois de recarregar; sortear **antes** de
+  abandonar (se o sorteio falhar, nada muda); histórico com a média só das respostas avaliadas.
+- **Testes:** 26 novos. Suíte: **321 ✔ / 3 pulados / 0 falhas**; `ruff` limpo; `test_base_protegida` verde;
+  `test_protecao_api` cobre as 3 rotas novas (401 sem login); cobertura dos arquivos do Speaking 100%.
+  **Mutações (11/11 detectadas, a 11ª depois de um teste novo):** sem conferir o dono; cota antes da IA; sem cota;
+  sem abandonar; abandonar de todas as contas; sortear inativas; quantidade até 11; aceitar campo a mais; histórico
+  de todas as contas; média contando nota ausente como zero; abandonar antes de sortear.
+- **Problemas:** (1) a mutação "abandonar antes de sortear" passou sem ser detectada: nenhum teste cobria uma falha
+  no sorteio com uma bateria em andamento. Criado `test_falha_no_sorteio_nao_abandona_a_bateria_em_andamento`, que
+  agora a detecta. (2) O script das mutações passou do tempo limite do terminal e terminou em segundo plano; os
+  arquivos só foram tocados depois de ele restaurá-los (conferido byte a byte).
+- **Próxima ação:** Etapa A do S4 (envio das respostas).
 
 ## Testes
 

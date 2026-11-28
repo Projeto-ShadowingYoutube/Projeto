@@ -3,6 +3,12 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from limits.storage import MemoryStorage
+from limits.strategies import FixedWindowRateLimiter
+from sqlmodel import Session
+
+from app.api import llm as rota_llm
+from app.models_speaking import SpeakingQuestion
 
 # Codec de cada formato que os navegadores gravam: Chrome → webm/Opus, Firefox → ogg/Opus.
 CODECS = {"webm": "libopus", "ogg": "libopus"}
@@ -22,3 +28,27 @@ def gravacao_de_teste(tmp_path):
         return destino
 
     return fabricar
+
+
+@pytest.fixture(autouse=True)
+def cota_nova(monkeypatch):
+    """A cota diária fica num limitador global ao processo (app/api/llm.py), e os ids de usuário recomeçam em cada
+    teste: sem isto, a "ana" de um teste gastaria a cota da "ana" de outro."""
+    monkeypatch.setattr(rota_llm, "limitador", FixedWindowRateLimiter(MemoryStorage()))
+
+
+@pytest.fixture()
+def perguntas(engine_teste) -> list[SpeakingQuestion]:
+    """12 perguntas ativas (4 por categoria) e 1 inativa no banco de teste (o create_all não roda a migração 0202)."""
+    with Session(engine_teste) as session:
+        criadas = [
+            SpeakingQuestion(categoria=categoria, texto=f"{categoria} question {i}?")
+            for categoria in ("pessoal", "opiniao", "descricao") for i in range(1, 5)
+        ]
+        criadas.append(SpeakingQuestion(categoria="pessoal", texto="Retired question?", ativa=False))
+        session.add_all(criadas)
+        session.commit()
+        for pergunta in criadas:
+            session.refresh(pergunta)
+        session.expunge_all()
+        return criadas
