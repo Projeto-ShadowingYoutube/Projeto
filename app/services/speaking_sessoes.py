@@ -9,11 +9,12 @@ from app.models import Usuario
 from app.models_speaking import (
     ABANDONADA,
     EM_ANDAMENTO,
+    ERRO,
     SpeakingAnswer,
     SpeakingQuestion,
     SpeakingSession,
 )
-from app.services import speaking_arquivos
+from app.services import speaking_arquivos, speaking_processamento
 
 
 class ErroSessao(Exception):
@@ -87,6 +88,7 @@ def visao_completa(session: Session, sessao: SpeakingSession) -> dict:
     """A bateria com perguntas e respostas, no formato de schemas_speaking.SessaoSpeaking."""
     pares = respostas_da_sessao(session, sessao)
     pendentes = [resposta.ordem for resposta, _ in pares if resposta.enviada_em is None]
+    restantes = max(0, speaking_processamento.MAX_REPROCESSAMENTOS - sessao.reprocessamentos)
     return {
         "id": sessao.id,
         "estado": sessao.estado,
@@ -97,6 +99,9 @@ def visao_completa(session: Session, sessao: SpeakingSession) -> dict:
         "erro": sessao.erro,
         "resumo": sessao.resumo,
         "proxima_ordem": pendentes[0] if pendentes and sessao.estado == EM_ANDAMENTO else None,
+        "reprocessamentos_restantes": restantes,
+        "pode_reprocessar": (sessao.estado == ERRO and sessao.erro not in speaking_processamento.NAO_REPROCESSAVEIS
+                             and restantes > 0),
         "respostas": [
             {
                 "ordem": resposta.ordem,

@@ -36,6 +36,8 @@
         <p class="speaking-dica">O navegador vai pedir permissão para usar o microfone.</p>
         <button type="button" class="speaking-botao principal" data-comecar>Começar bateria</button>
         <p class="speaking-erro" data-erro role="alert" hidden></p>
+        <h3 class="speaking-subtitulo">Suas baterias</h3>
+        <div class="speaking-historico" data-historico></div>
     </section>
 
     <section class="speaking-tela animate-fade-in" data-tela="bateria" hidden>
@@ -65,12 +67,32 @@
     </section>
 
     <section class="speaking-tela animate-fade-in" data-tela="processando" hidden>
-        <h2 class="speaking-titulo">Processando as suas respostas…</h2>
+        <h2 class="speaking-titulo" data-processando-titulo>Processando as suas respostas…</h2>
         <p class="speaking-instrucao" data-processando-texto>
             Estamos transcrevendo e avaliando a sua fala. Isso leva alguns segundos por resposta.
         </p>
         <div class="speaking-acoes">
             <button type="button" class="speaking-botao" data-voltar>Voltar ao início</button>
+        </div>
+        <p class="speaking-erro" data-erro role="alert" hidden></p>
+    </section>
+
+    <section class="speaking-tela animate-fade-in" data-tela="resultado" hidden>
+        <header class="speaking-cabecalho">
+            <div>
+                <h2 class="speaking-titulo">Resultado</h2>
+                <span class="speaking-progresso" data-resultado-tipo></span>
+            </div>
+            <div class="speaking-nota-media" data-nota-media></div>
+        </header>
+        <div class="speaking-falha" data-falha role="status" hidden>
+            <p data-falha-texto></p>
+            <button type="button" class="speaking-botao principal" data-tentar-de-novo hidden>Tentar de novo</button>
+        </div>
+        <p class="speaking-resumo" data-resumo></p>
+        <div class="speaking-cartoes" data-cartoes></div>
+        <div class="speaking-acoes">
+            <button type="button" class="speaking-botao principal" data-voltar>Nova bateria</button>
         </div>
         <p class="speaking-erro" data-erro role="alert" hidden></p>
     </section>

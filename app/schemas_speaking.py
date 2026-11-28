@@ -41,6 +41,8 @@ class SessaoSpeaking(BaseModel):
     erro: str | None
     resumo: str | None
     proxima_ordem: int | None  # a próxima pergunta a responder (None: todas enviadas ou bateria encerrada)
+    reprocessamentos_restantes: int  # quantas vezes ainda dá para pedir "tentar de novo" (DS7)
+    pode_reprocessar: bool  # em "erro", com reprocessamentos restantes e um erro que reprocessar resolve
     respostas: list[RespostaSpeaking]
 
 

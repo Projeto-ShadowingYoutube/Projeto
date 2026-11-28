@@ -8,11 +8,12 @@ import pytest
 from app import config
 
 HTMX = {"HX-Request": "true"}
-TELAS = ("inicio", "bateria", "retomar", "processando")
+TELAS = ("inicio", "bateria", "retomar", "processando", "resultado")
 JS_DO_SPEAKING = [
     config.PASTA_STATIC / "js" / "paginas" / "speaking.js",
     config.PASTA_STATIC / "js" / "componentes" / "speaking-gravador.js",
     config.PASTA_STATIC / "js" / "nucleo" / "api-speaking.js",
+    config.PASTA_STATIC / "js" / "componentes" / "speaking-resultado.js",
 ]
 
 
@@ -64,6 +65,7 @@ def test_main_js_importa_a_pagina_do_speaking():
 @pytest.mark.parametrize("caminho", [
     "/static/css/speaking.css", "/static/js/paginas/speaking.js",
     "/static/js/componentes/speaking-gravador.js", "/static/js/nucleo/api-speaking.js",
+    "/static/js/componentes/speaking-resultado.js",
 ])
 def test_arquivos_estaticos_sao_servidos(client, caminho):
     assert client.get(caminho).status_code == 200
@@ -106,3 +108,18 @@ def test_imports_nomeados_existem_nos_modulos():
                 assert re.search(rf"export (?:async )?(?:function|const|class|let) {nome}\b", origem), (
                     f"{arquivo.name}: {nome} não é exportado por {caminho}"
                 )
+
+
+def test_resultado_tem_falha_com_tentar_de_novo_e_inicio_tem_historico(entrar_como):
+    miolo = entrar_como("ana@exemplo.com").get("/speaking", headers=HTMX).text
+
+    resultado = re.search(r'data-tela="resultado".*?</section>', miolo, re.DOTALL).group(0)
+    assert "data-falha" in resultado and "data-tentar-de-novo" in resultado and "data-cartoes" in resultado
+    inicio = re.search(r'data-tela="inicio".*?</section>', miolo, re.DOTALL).group(0)
+    assert "data-historico" in inicio
+
+
+def test_navbar_tem_o_botao_do_speaking(entrar_como):
+    pagina = entrar_como("ana@exemplo.com").get("/speaking").text
+
+    assert re.search(r'<button class="nav-btn" hx-get="/speaking" hx-target="main" hx-push-url="true">', pagina)

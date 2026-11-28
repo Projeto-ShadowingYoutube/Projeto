@@ -55,3 +55,52 @@
     margin: 12px 0 0; padding: 10px 12px; border-radius: 10px; font-size: 0.9rem;
     color: #ef4444; border: 1px solid rgba(239, 68, 68, 0.4); background: rgba(239, 68, 68, 0.08);
 }
+
+/* Histórico (tela inicial) */
+.speaking-subtitulo { margin: 28px 0 10px; font-size: 1.05rem; }
+.speaking-lista { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.speaking-item {
+    width: 100%; display: grid; grid-template-columns: 6.5em 1fr auto 4em; gap: 12px; align-items: center;
+    padding: 10px 14px; border-radius: 10px; cursor: pointer; text-align: left; color: var(--text-main);
+    border: 1px solid var(--border-color); background: rgba(125, 125, 125, 0.08);
+}
+.speaking-item:hover { filter: brightness(1.1); }
+.speaking-item-data, .speaking-item-estado { color: var(--text-sub); font-size: 0.85rem; }
+.speaking-item-nota { text-align: right; font-weight: bold; }
+.speaking-item-estado.estado-erro { color: #ef4444; }
+.speaking-item-estado.estado-concluida { color: #10b981; }
+
+/* Resultado */
+.speaking-nota-media { text-align: right; }
+.speaking-nota-valor { font-size: 2.4rem; font-weight: bold; }
+.speaking-nota-de { color: var(--text-sub); margin-left: 2px; }
+.speaking-resumo { line-height: 1.6; margin: 12px 0 20px; }
+.speaking-falha {
+    display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap;
+    margin: 12px 0; padding: 12px 14px; border-radius: 10px;
+    border: 1px solid rgba(245, 158, 11, 0.5); background: rgba(245, 158, 11, 0.1);
+}
+.speaking-falha p { margin: 0; flex: 1 1 260px; }
+.speaking-cartoes { display: flex; flex-direction: column; gap: 14px; }
+.speaking-cartao { padding: 16px; border-radius: 12px; border: 1px solid var(--border-color); background: rgba(125, 125, 125, 0.06); }
+.speaking-cartao-topo { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; align-items: start; }
+.speaking-cartao-ordem { grid-column: 1; color: var(--text-sub); font-size: 0.85rem; }
+.speaking-cartao-pergunta { grid-column: 1; margin: 0; font-weight: bold; }
+.speaking-cartao-nota { grid-column: 2; grid-row: 1 / span 2; font-size: 1.4rem; font-weight: bold; }
+.speaking-criterios { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; margin: 14px 0; }
+.speaking-criterio { padding: 10px 12px; border-radius: 10px; border: 1px solid var(--border-color); }
+.speaking-criterio-nome { font-weight: bold; }
+.speaking-criterio-nota { float: right; font-weight: bold; }
+.speaking-criterio-comentario { margin: 6px 0 0; color: var(--text-sub); font-size: 0.9rem; line-height: 1.45; clear: both; }
+.speaking-transcricao-rotulo { display: block; color: var(--text-sub); font-size: 0.8rem; margin-bottom: 4px; }
+.speaking-transcricao-texto { margin: 0; font-style: italic; line-height: 1.5; }
+.speaking-metricas { list-style: none; display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 0 0; padding: 0; }
+.speaking-metrica {
+    padding: 4px 10px; border-radius: 999px; font-size: 0.8rem; color: var(--text-sub);
+    border: 1px solid var(--border-color); background: rgba(125, 125, 125, 0.08);
+}
+
+@media (max-width: 600px) {
+    .speaking-item { grid-template-columns: 1fr auto; }
+    .speaking-item-tipo, .speaking-item-estado { grid-column: 1; }
+}

@@ -302,3 +302,33 @@ def test_reprocessar_durante_o_processamento_nao_atrapalha_a_tarefa_em_execucao(
         assert speaking_processamento.em_execucao(com_erro_da_llm["id"])
     finally:
         speaking_processamento._em_execucao.discard(com_erro_da_llm["id"])
+
+
+def test_bateria_informa_se_da_para_reprocessar(ana, com_erro_da_llm, llm_falsa, engine_teste):
+    """A tela só mostra "Tentar de novo" quando o servidor aceitaria (pode_reprocessar)."""
+    assert com_erro_da_llm["reprocessamentos_restantes"] == 3 and com_erro_da_llm["pode_reprocessar"] is True
+
+    llm_falsa.falhar(llm.LLMTempoEsgotado())
+    ana.post(f"{URL}/{com_erro_da_llm['id']}/reprocessar")
+    corpo = ana.get(f"{URL}/{com_erro_da_llm['id']}").json()
+    assert corpo["reprocessamentos_restantes"] == 2 and corpo["pode_reprocessar"] is True
+
+    with Session(engine_teste) as session:  # sem restantes, ou com um erro que reprocessar não resolve
+        sessao = session.get(SpeakingSession, com_erro_da_llm["id"])
+        sessao.reprocessamentos = 3
+        session.add(sessao)
+        session.commit()
+    corpo = ana.get(f"{URL}/{com_erro_da_llm['id']}").json()
+    assert corpo["reprocessamentos_restantes"] == 0 and corpo["pode_reprocessar"] is False
+    with Session(engine_teste) as session:
+        sessao = session.get(SpeakingSession, com_erro_da_llm["id"])
+        sessao.reprocessamentos, sessao.erro = 0, "audio_indisponivel"
+        session.add(sessao)
+        session.commit()
+    assert ana.get(f"{URL}/{com_erro_da_llm['id']}").json()["pode_reprocessar"] is False
+
+
+def test_bateria_concluida_nao_pode_reprocessar(ana, audio):
+    corpo = responder_tudo(ana, audio, 1)
+
+    assert corpo["estado"] == CONCLUIDA and corpo["pode_reprocessar"] is False

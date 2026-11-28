@@ -1,11 +1,17 @@
 // Página do Speaking Challenge / One Minute Talk (templates/paginas/speaking.html), Membro 2. Telas na mesma página:
-//   início (quantidade, aviso de IA, cota) → bateria (preparo 15 s → gravação automática até 60 s → envio, pergunta a
-//   pergunta) → processando (S8: consulta o andamento e mostra o resultado).
+//   início (quantidade, aviso de IA, cota, histórico) → bateria (preparo 15 s → gravação automática até 60 s → envio,
+//   pergunta a pergunta) → processando (consulta o andamento a cada 2 s) → resultado (notas, comentários, transcrição,
+//   métricas; em "erro", a mensagem e "Tentar de novo").
 //   retomar: a página foi recarregada no meio da bateria (o microfone só pode ser pedido a partir de um clique).
 // A bateria aberta fica na URL (/speaking?bateria=7): recarregar volta a ela.
 // Conteúdo do servidor (perguntas, mensagens) entra só com textContent, nunca innerHTML.
 import { criarAvisoIA } from "../componentes/aviso-ia.js";
+import { criarEstadoVazio } from "../componentes/estado-vazio.js";
 import { abrirMicrofone, fecharMicrofone, gravar } from "../componentes/speaking-gravador.js";
+import {
+    CRITERIOS, NOMES_DOS_ESTADOS, dataCurta, etiquetasDasMetricas, formatarNumero, mediaDasNotas, mensagemDoErro,
+    tipoDaBateria,
+} from "../componentes/speaking-resultado.js";
 import { api } from "../nucleo/api.js";
 import { apiSpeaking } from "../nucleo/api-speaking.js";
 import { contagemRegressiva, formatarTempo } from "../nucleo/interface.js";
@@ -13,6 +19,7 @@ import { registrarPagina } from "../nucleo/paginas.js";
 
 const PREPARO_SEGUNDOS = 15;
 const RESPOSTA_SEGUNDOS = 60;  // o servidor confere de novo (até 60 s + 2 s de tolerância)
+const CONSULTA_MS = 2000;      // de quanto em quanto tempo a tela pergunta se o processamento terminou
 
 const plural = (n, singular, varias) => `${n} ${n === 1 ? singular : varias}`;
 
@@ -24,7 +31,7 @@ function tempoLegivel(segundos) {
 
 registrarPagina("speaking", (raiz) => {
     const telas = Object.fromEntries(
-        ["inicio", "bateria", "retomar", "processando"].map((nome) => [nome, raiz.querySelector(`[data-tela="${nome}"]`)]),
+        ["inicio", "bateria", "retomar", "processando", "resultado"].map((nome) => [nome, raiz.querySelector(`[data-tela="${nome}"]`)]),
     );
     const em = (tela, nome) => telas[tela].querySelector(`[data-${nome}]`);
     const botaoComecar = em("inicio", "comecar");
@@ -37,6 +44,7 @@ registrarPagina("speaking", (raiz) => {
     let cancelarTimer = null;
     let pendente = null;        // { ordem, blob, nome }: a resposta gravada que ainda não chegou ao servidor
     let ordemAtual = null;      // a pergunta na tela
+    let consulta = null;        // setTimeout da próxima consulta do andamento
 
     // --- Telas e mensagens ---
 
@@ -68,6 +76,8 @@ registrarPagina("speaking", (raiz) => {
     }
 
     function pararTudo() {
+        clearTimeout(consulta);
+        consulta = null;
         cancelarTimer?.();
         cancelarTimer = null;
         gravacao?.descartar();
@@ -85,6 +95,7 @@ registrarPagina("speaking", (raiz) => {
         atualizarUrl(null);
         mostrarTela("inicio");
         botaoComecar.disabled = true;
+        carregarHistorico();
         try {
             const situacao = await api.situacaoLLM();
             if (!ativa) return;
@@ -140,7 +151,7 @@ registrarPagina("speaking", (raiz) => {
         }
         if (!ativa) return;
         if (bateria.estado === "em_andamento") mostrarRetomar();
-        else mostrarProcessando();
+        else mostrarSituacao();
     }
 
     function mostrarRetomar() {
@@ -266,23 +277,178 @@ registrarPagina("speaking", (raiz) => {
         }
     }
 
-    // --- Fim da bateria ---
+    // --- Fim da bateria: processamento e resultado ---
 
     function finalizar() {
         pararTudo();  // a última resposta foi enviada: o microfone já pode ser liberado
-        mostrarProcessando();
+        mostrarSituacao();
     }
 
-    // S8 completa: consulta o andamento e mostra o resultado (ou o erro, com "Tentar de novo").
-    function mostrarProcessando() {
-        mostrarTela("processando");
-        const textos = {
-            processando: "Estamos transcrevendo e avaliando a sua fala. Isso leva alguns segundos por resposta.",
-            concluida: "Bateria concluída.",
-            erro: "Houve um problema ao processar esta bateria.",
-            abandonada: "Esta bateria foi encerrada antes de terminar.",
-        };
-        em("processando", "processando-texto").textContent = textos[bateria.estado] || "";
+    // Mostra a tela que corresponde ao estado da bateria (depois da última resposta, ou ao abri-la pela URL).
+    function mostrarSituacao() {
+        if (bateria.estado === "processando") {
+            mostrarTela("processando");
+            em("processando", "processando-titulo").textContent = "Processando as suas respostas…";
+            em("processando", "processando-texto").textContent =
+                "Estamos transcrevendo e avaliando a sua fala. Isso leva alguns segundos por resposta; o resultado aparece aqui sozinho.";
+            consultarDepois();
+        } else if (bateria.estado === "concluida" || bateria.estado === "erro") {
+            mostrarResultado();
+        } else {  // abandonada
+            mostrarTela("processando");
+            em("processando", "processando-titulo").textContent = "Bateria encerrada";
+            em("processando", "processando-texto").textContent =
+                "Esta bateria foi encerrada antes de terminar (uma nova foi começada). Comece outra quando quiser.";
+        }
+    }
+
+    // Consulta o andamento até a bateria sair de "processando". Se o servidor reiniciou no meio, a própria consulta
+    // a passa para "erro" (recuperação do S5): a tela nunca espera para sempre.
+    function consultarDepois() {
+        clearTimeout(consulta);
+        consulta = setTimeout(async () => {
+            consulta = null;
+            try {
+                bateria = await apiSpeaking.obter(bateria.id);
+            } catch (erro) {
+                if (!ativa) return;
+                avisar(`${erro.message} Tentando de novo…`);
+                consultarDepois();
+                return;
+            }
+            if (!ativa) return;
+            if (bateria.estado === "processando") consultarDepois();
+            else mostrarSituacao();
+        }, CONSULTA_MS);
+    }
+
+    function criar(tag, classe, texto) {
+        const elemento = document.createElement(tag);
+        if (classe) elemento.className = classe;
+        if (texto !== undefined) elemento.textContent = texto;
+        return elemento;
+    }
+
+    function mostrarResultado() {
+        mostrarTela("resultado");
+        em("resultado", "resultado-tipo").textContent = tipoDaBateria(bateria);
+        const media = mediaDasNotas(bateria.respostas);
+        const notaMedia = em("resultado", "nota-media");
+        notaMedia.replaceChildren();
+        if (media !== null) {
+            notaMedia.append(criar("span", "speaking-nota-valor", formatarNumero(media)), criar("span", "speaking-nota-de", "/10"));
+        }
+
+        const falha = em("resultado", "falha");
+        falha.hidden = bateria.estado !== "erro";
+        em("resultado", "falha-texto").textContent = bateria.estado === "erro" ? mensagemDoErro(bateria.erro) : "";
+        const tentar = em("resultado", "tentar-de-novo");
+        tentar.hidden = !bateria.pode_reprocessar;
+        tentar.disabled = false;
+
+        em("resultado", "resumo").textContent = bateria.resumo || "";
+        em("resultado", "cartoes").replaceChildren(...bateria.respostas.map(cartaoDaResposta));
+    }
+
+    function cartaoDaResposta(resposta) {
+        const cartao = criar("article", "speaking-cartao");
+        const topo = criar("header", "speaking-cartao-topo");
+        const pergunta = criar("p", "speaking-cartao-pergunta", resposta.pergunta.texto);
+        pergunta.lang = "en";
+        topo.append(criar("span", "speaking-cartao-ordem", `Pergunta ${resposta.ordem}`), pergunta);
+        if (resposta.nota_geral !== null) {
+            topo.append(criar("span", "speaking-cartao-nota", `${formatarNumero(resposta.nota_geral)}/10`));
+        }
+        cartao.append(topo);
+
+        if (resposta.avaliacao) {
+            const criterios = criar("div", "speaking-criterios");
+            for (const [chave, nome] of CRITERIOS) {
+                const item = resposta.avaliacao[chave];
+                const bloco = criar("div", "speaking-criterio");
+                bloco.append(
+                    criar("span", "speaking-criterio-nome", nome),
+                    criar("span", "speaking-criterio-nota", `${item.nota}/10`),
+                    criar("p", "speaking-criterio-comentario", item.comentario),
+                );
+                criterios.append(bloco);
+            }
+            cartao.append(criterios);
+        }
+
+        if (resposta.transcricao !== null) {
+            const transcricao = criar("div", "speaking-transcricao");
+            const texto = criar("p", "speaking-transcricao-texto", resposta.transcricao || "(nenhuma fala reconhecida)");
+            texto.lang = "en";
+            transcricao.append(
+                criar("span", "speaking-transcricao-rotulo", "O que você disse (transcrição automática, sem pontuação)"),
+                texto,
+            );
+            cartao.append(transcricao);
+        }
+
+        const etiquetas = etiquetasDasMetricas(resposta.metricas);
+        if (etiquetas.length) {
+            const lista = criar("ul", "speaking-metricas");
+            lista.append(...etiquetas.map((etiqueta) => criar("li", "speaking-metrica", etiqueta)));
+            cartao.append(lista);
+        }
+        return cartao;
+    }
+
+    async function tentarDeNovo() {
+        const botao = em("resultado", "tentar-de-novo");
+        botao.disabled = true;
+        try {
+            bateria = await apiSpeaking.reprocessar(bateria.id);
+        } catch (erro) {
+            if (!ativa) return;
+            botao.disabled = false;
+            avisar(erro.message);
+            return;
+        }
+        if (ativa) mostrarSituacao();
+    }
+
+    // --- Histórico (tela inicial) ---
+
+    async function carregarHistorico() {
+        const lugar = em("inicio", "historico");
+        let baterias;
+        try {
+            baterias = await apiSpeaking.listar();
+        } catch {
+            if (ativa) lugar.replaceChildren(criar("p", "speaking-dica", "Não foi possível carregar as suas baterias."));
+            return;
+        }
+        if (!ativa) return;
+        if (!baterias.length) {
+            lugar.replaceChildren(criarEstadoVazio({
+                titulo: "Você ainda não fez nenhuma bateria",
+                texto: "Escolha uma quantidade de perguntas acima e clique em Começar bateria. O resultado fica guardado aqui.",
+            }));
+            return;
+        }
+        const lista = criar("ul", "speaking-lista");
+        for (const item of baterias) {
+            const linha = criar("li");
+            const botao = criar("button", "speaking-item");
+            botao.type = "button";
+            const nota = item.nota_geral === null ? "–" : `${formatarNumero(item.nota_geral)}/10`;
+            botao.append(
+                criar("span", "speaking-item-data", dataCurta(item.criada_em)),
+                criar("span", "speaking-item-tipo", tipoDaBateria(item)),
+                criar("span", `speaking-item-estado estado-${item.estado}`, NOMES_DOS_ESTADOS[item.estado] || item.estado),
+                criar("span", "speaking-item-nota", nota),
+            );
+            botao.addEventListener("click", () => {
+                atualizarUrl(item.id);
+                abrirBateria(item.id);
+            });
+            linha.append(botao);
+            lista.append(linha);
+        }
+        lugar.replaceChildren(lista);
     }
 
     // --- Eventos ---
@@ -291,6 +457,7 @@ registrarPagina("speaking", (raiz) => {
     em("retomar", "retomar").addEventListener("click", retomar);
     em("bateria", "terminar").addEventListener("click", () => terminarResposta(ordemAtual));
     em("bateria", "reenviar").addEventListener("click", enviar);
+    em("resultado", "tentar-de-novo").addEventListener("click", tentarDeNovo);
     raiz.querySelectorAll("[data-voltar]").forEach((botao) => botao.addEventListener("click", mostrarInicio));
 
     const id = new URLSearchParams(location.search).get("bateria");

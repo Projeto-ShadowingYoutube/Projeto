@@ -201,8 +201,8 @@ tudo ──► S9 Integração, navegador e entrega ao Membro 4
 | S4 | Envio das respostas (multipart, 413, duração no servidor, ordem) | S3 | ✅ concluído (`237295a`) |
 | S5 | Processamento no fim da bateria (BackgroundTasks, recuperação, limpeza) | S2, S4 | ✅ concluído (`7145b40`) |
 | S6 | Avaliação pela LLM e reprocessar | S5 | ✅ concluído (`3633af9`) |
-| S7 | Tela da bateria (microfone, timers 15 s/60 s, gravação automática, envio) | S3, S4 | ✅ implementado, aguardando o teste manual e o commit |
-| S8 | Tela de resultado, erros, histórico, navbar e CSS | S5, S6, S7 | pendente |
+| S7 | Tela da bateria (microfone, timers 15 s/60 s, gravação automática, envio) | S3, S4 | ✅ concluído (`09b8037`) |
+| S8 | Tela de resultado, erros, histórico, navbar e CSS | S5, S6, S7 | ✅ implementado, aguardando o teste manual e o commit |
 | S9 | Integração, navegador (Playwright) e entrega ao Membro 4 | tudo | pendente |
 
 ### Registro por bloco
@@ -372,8 +372,10 @@ máquina (sem Docker; Playwright não instalado). Vosk medido: 60 s de fala → 
 - **Próxima ação:** Etapa A do S7 (tela da bateria).
 
 #### S7 — Tela da bateria
-- **Status:** implementado (28/11/2026); testes automáticos verdes; **teste manual no navegador pendente** (usuário);
-  aguardando commit.
+- **Status:** concluído (28/11/2026), commit `09b8037`. **Teste manual do usuário (Chrome):** criar bateria,
+  microfone, preparo de 15 s, gravação automática até 60 s, envio e processamento completo (~7 s: Vosk + Gemini em
+  1,6 s) ✔. A tela ficava em "Processando…" (esperado: a consulta do andamento é do S8). Não testados manualmente:
+  negar o microfone, retomar depois de recarregar, sair durante a gravação (ficam para o teste no navegador do S9).
 - **Tarefas atendidas:** interface de Speaking; timer de preparação de 15 s; timer de resposta de 60 s; início
   automático da gravação ao fim do preparo; encerramento automático ao atingir o limite; quantidade de perguntas e One
   Minute Talk na tela; upload do Blob via multipart (lado do navegador).
@@ -401,6 +403,32 @@ máquina (sem Docker; Playwright não instalado). Vosk medido: 60 s de fala → 
   código.
 - **Próxima ação:** teste manual do usuário; depois, Etapa A do S8.
 
+#### S8 — Tela de resultado, erros, histórico e navbar
+- **Status:** implementado (28/11/2026); testes automáticos verdes; teste manual pendente; aguardando commit.
+- **Tarefas atendidas:** interface de Speaking (completa); retorno estruturado de feedback de fluência, clareza e
+  conteúdo (na tela).
+- **Arquivos:** `app/static/js/componentes/speaking-resultado.js` (novo: funções puras de texto — mensagem de cada
+  código de erro, etiquetas das métricas, média, tipo da bateria, data, números com vírgula);
+  `app/static/js/paginas/speaking.js` (consulta do andamento a cada 2 s, tela de resultado, "Tentar de novo",
+  histórico); `app/templates/paginas/speaking.html` (tela `resultado`, lugar do histórico); `speaking.css`;
+  `app/schemas_speaking.py` + `speaking_sessoes.visao_completa` (`reprocessamentos_restantes` e `pode_reprocessar`);
+  testes: `test_speaking_resultado_js.py` (novo, executa o JS com o Deno da venv), `test_speaking_paginas.py`,
+  `test_speaking_avaliacao.py`. **Encaixe:** 1 linha no `base.html` (botão 🎤 Speaking na navbar).
+- **Decisões:** consulta periódica (2 s) em vez de WebSocket/SSE, como o `/status` do player; uma tela de resultado
+  para `concluida` e `erro` (o que já foi salvo continua visível); funções de texto puras e separadas para testar sem
+  navegador. **Acréscimo à Etapa A:** além de `reprocessamentos_restantes`, a API informa `pode_reprocessar` (o
+  servidor decide; a tela não repete a regra de `audio_indisponivel`).
+- **Testes:** 20 novos (14 executando o JS no Deno: etiquetas, plural, vírgula decimal, média, mensagens de todos os
+  códigos de erro do servidor, nomes de todos os estados). Suíte: **424 ✔ / 3 pulados / 0 falhas**; `ruff` e
+  `deno lint` limpos; `test_base_protegida` verde. **Mutações (11/12 detectadas):** média com ausente como zero;
+  mensagem de erro faltando; ponto decimal; sem fala com métricas zeradas; estado sem nome; sem botão na navbar;
+  resultado sem "Tentar de novo"; `pode_reprocessar` ignorando o limite ou `audio_indisponivel`; `innerHTML` no
+  comentário da IA; import de nome inexistente. **Não detectada:** plural com `n > 1` no lugar de `n === 1` — é
+  **equivalente**: só difere com `n = 0`, que nunca chega à função (sem pausas há texto próprio; bateria tem ≥ 1
+  pergunta).
+- **Não testado automaticamente:** a consulta periódica e a montagem da tela no navegador (S9).
+- **Próxima ação:** teste manual do usuário; depois, Etapa A do S9.
+
 ## Testes
 
 (a preencher a cada bloco) Testes em `tests/speaking/`. A LLM é sempre a `llm_falsa`; o Vosk é substituído por um
@@ -416,6 +444,11 @@ Nenhuma. Só os pontos de encaixe do Membro 2 (`app/main.py`, `app/models.py`, `
 - **Atenção na integração:** `app/services/speaking_transcricao.py` chama `alinhamento._carregar_modelo()` (função
   interna da base, só chamada, não alterada) para separar "modelo indisponível" de "sem fala". Se ela for renomeada,
   `tests/speaking/test_speaking_transcricao.py` acusa.
+- **Modelo da LLM (achado em 28/11/2026, no teste manual do S7):** com uma chave nova do AI Studio (plano gratuito),
+  `gemini-flash-latest` e `gemini-3.8-flash` **não respondiam** (timeout de 60–90 s, até pela API nativa), e
+  `gemini-2.5-flash` responde 404 ("no longer available to new users"). `gemini-flash-lite-latest` respondeu em
+  ~1,5 s com uma avaliação completa do Speaking. No `.env` local foi usado `LLM_MODELO=gemini-flash-lite-latest`
+  (sem mudar o código nem o `.env.example`). Conferir o modelo do deploy no B16.
 - **Processo único:** a lista de baterias "em execução" e o semáforo de transcrições ficam em memória
   (`speaking_processamento.py`), como os downloads e as cotas da base. Com mais de um processo, a recuperação de
   bateria presa poderia marcar como interrompida uma bateria que outro processo está transcrevendo (pendência do B16).
