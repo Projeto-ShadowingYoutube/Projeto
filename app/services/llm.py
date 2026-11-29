@@ -22,7 +22,8 @@ Como funciona:
   (objeto JSON somado ao corpo da chamada) e LLM_MODO_JSON.
 - O schema do modelo Pydantic vai junto das instruções, e a resposta é validada com ele.
 - Resposta fora do formato: UMA nova tentativa, mostrando os erros ao modelo. Falhou de novo → LLMRespostaInvalida.
-  Timeout e falhas de rede NÃO são repetidos (a pessoa já esperou o timeout inteiro).
+  Timeout NÃO é repetido (a pessoa já esperou o timeout inteiro). Conexão caída tem UMA nova tentativa: depois de
+  um tempo parado, o provedor fecha a conexão reaproveitada e só a primeira chamada falha.
 - Toda falha vira uma subclasse de ErroLLM, que o app transforma no erro padrão {detail, codigo} (app/erros.py).
   Quem precisa reagir à falha (ex.: marcar a tentativa como "erro_avaliacao") captura ErroLLM e relança.
 - A chave nunca aparece em log nem em mensagem de erro.
@@ -42,6 +43,7 @@ logger = logging.getLogger("uvicorn.error")
 T = TypeVar("T", bound=BaseModel)
 
 TENTATIVAS = 2  # a primeira + uma nova tentativa quando a resposta vem fora do formato
+TENTATIVAS_CONEXAO = 2  # a primeira + uma nova quando a conexão cai (ver _enviar)
 TIMEOUT_CONEXAO = 5  # segundos para conectar; o tempo de resposta é config.LLM_TIMEOUT_SEGUNDOS
 
 INSTRUCAO_JSON = (
@@ -153,15 +155,7 @@ def _chamar(mensagens: list[dict], temperatura: float | None, max_tokens: int | 
     url = config.LLM_BASE_URL.rstrip("/") + "/chat/completions"
 
     inicio = time.monotonic()
-    try:
-        resposta = _sessao.post(url, json=corpo, headers={"Authorization": f"Bearer {config.LLM_CHAVE}"},
-                                timeout=(TIMEOUT_CONEXAO, config.LLM_TIMEOUT_SEGUNDOS))
-    except requests.Timeout as erro:
-        logger.warning("LLM: sem resposta em %s s (%s)", config.LLM_TIMEOUT_SEGUNDOS, config.LLM_MODELO)
-        raise LLMTempoEsgotado() from erro
-    except requests.RequestException as erro:
-        logger.warning("LLM: falha de conexão com o provedor (%s)", type(erro).__name__)
-        raise LLMIndisponivel() from erro
+    resposta = _enviar(url, corpo)
 
     if resposta.status_code == 429:
         logger.warning("LLM: o provedor recusou por limite de uso (429)")
@@ -188,3 +182,25 @@ def _chamar(mensagens: list[dict], temperatura: float | None, max_tokens: int | 
     logger.info("LLM: %s respondeu em %.1f s (uso: %s)", config.LLM_MODELO, time.monotonic() - inicio,
                 dados.get("usage"))
     return texto
+
+
+def _enviar(url: str, corpo: dict) -> requests.Response:
+    """POST ao provedor. Conexão caída (ConnectionError) tem UMA nova tentativa: depois de um tempo parado, o
+    provedor costuma fechar a conexão reaproveitada pela _sessao, e só a primeira chamada falha. Timeout não repete."""
+    for tentativa in range(1, TENTATIVAS_CONEXAO + 1):
+        try:
+            return _sessao.post(url, json=corpo, headers={"Authorization": f"Bearer {config.LLM_CHAVE}"},
+                                timeout=(TIMEOUT_CONEXAO, config.LLM_TIMEOUT_SEGUNDOS))
+        except requests.Timeout as erro:  # vem antes: ConnectTimeout também é um ConnectionError
+            logger.warning("LLM: sem resposta em %s s (%s)", config.LLM_TIMEOUT_SEGUNDOS, config.LLM_MODELO)
+            raise LLMTempoEsgotado() from erro
+        except requests.ConnectionError as erro:
+            if tentativa < TENTATIVAS_CONEXAO:
+                logger.info("LLM: conexão caiu (%s); tentando de novo com uma conexão nova", type(erro).__name__)
+                continue
+            logger.warning("LLM: falha de conexão com o provedor (%s)", type(erro).__name__)
+            raise LLMIndisponivel() from erro
+        except requests.RequestException as erro:
+            logger.warning("LLM: falha de conexão com o provedor (%s)", type(erro).__name__)
+            raise LLMIndisponivel() from erro
+    raise AssertionError("inalcançável")

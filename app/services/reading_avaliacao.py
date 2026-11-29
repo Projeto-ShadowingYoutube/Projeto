@@ -13,6 +13,7 @@
 - ErroLLM: estado "erro_avaliacao" (commit) e o erro é relançado (convenção do llm.py), virando 502/503/504.
 - Nova tentativa: só em "erro_avaliacao", ou em "avaliando" há mais de ESPERA_AVALIANDO (servidor caiu no meio da
   chamada, DR31). Um UPDATE condicional "reserva" o desafio: dois cliques não geram duas chamadas.
+- No máximo MAX_REAVALIACOES novas tentativas por desafio: cada uma chama a LLM sem gastar a cota diária.
 A chamada é bloqueante: use numa rota "def".
 """
 from datetime import datetime, timedelta
@@ -28,6 +29,7 @@ from app.services import reading_desafios as rd
 
 ERRO_AVALIACAO = "erro_avaliacao"
 ESPERA_AVALIANDO = timedelta(minutes=5)  # bem mais que o timeout da LLM
+MAX_REAVALIACOES = 3  # novas correções por desafio (como MAX_AVALIACOES do Writing e MAX_REPROCESSAMENTOS do Speaking)
 SEM_RESPOSTA = "Pergunta não respondida."
 PONTOS_POR_PERGUNTA = 2  # pontuação 1 vale 2 na nota de 0 a 10
 
@@ -55,6 +57,14 @@ _MARCAS = ("<texto>", "</texto>", "<resposta_do_aluno>", "</resposta_do_aluno>")
 
 class AvaliacaoIndisponivel(Exception):
     """Nova correção pedida num estado que não permite (ex.: já corrigido, ou ainda em andamento)."""
+
+
+class LimiteDeReavaliacoes(Exception):
+    """O desafio já usou as MAX_REAVALIACOES novas correções."""
+
+
+def reavaliacoes_restantes(desafio: ReadingChallenge) -> int:
+    return max(0, MAX_REAVALIACOES - desafio.reavaliacoes)
 
 
 def avaliar_abertas(session: Session, desafio: ReadingChallenge, tentativa: ReadingAttempt,
@@ -97,20 +107,25 @@ def avaliar_abertas(session: Session, desafio: ReadingChallenge, tentativa: Read
 
 
 def reavaliar(session: Session, desafio: ReadingChallenge, momento: datetime | None = None) -> ReadingAttempt:
-    """Nova correção depois de uma falha. Levanta AvaliacaoIndisponivel ou ErroLLM."""
+    """Nova correção depois de uma falha. Levanta AvaliacaoIndisponivel, LimiteDeReavaliacoes ou ErroLLM."""
     momento = momento or rd.agora()
     tentativa = rc.tentativa_do_desafio(session, desafio)
     if tentativa is None or desafio.modalidade != "aberta":
         raise AvaliacaoIndisponivel()
     preso = desafio.estado == rc.AVALIANDO and tentativa.enviado_em <= momento - ESPERA_AVALIANDO
-    if not preso:
-        # Reserva o desafio: com dois cliques ao mesmo tempo, só um muda o estado e chama a LLM.
-        resultado = session.exec(update(ReadingChallenge)
-                                 .where(ReadingChallenge.id == desafio.id, ReadingChallenge.estado == ERRO_AVALIACAO)
-                                 .values(estado=rc.AVALIANDO))
-        session.commit()
-        if resultado.rowcount != 1:
-            raise AvaliacaoIndisponivel()
+    if not preso and desafio.estado != ERRO_AVALIACAO:
+        raise AvaliacaoIndisponivel()
+    if desafio.reavaliacoes >= MAX_REAVALIACOES:
+        raise LimiteDeReavaliacoes()
+    # Reserva o desafio e conta a nova tentativa: com dois cliques ao mesmo tempo, só um muda o estado e chama a LLM.
+    resultado = session.exec(update(ReadingChallenge)
+                             .where(ReadingChallenge.id == desafio.id,
+                                    ReadingChallenge.estado == (rc.AVALIANDO if preso else ERRO_AVALIACAO),
+                                    ReadingChallenge.reavaliacoes < MAX_REAVALIACOES)
+                             .values(estado=rc.AVALIANDO, reavaliacoes=ReadingChallenge.reavaliacoes + 1))
+    session.commit()
+    if resultado.rowcount != 1:
+        raise AvaliacaoIndisponivel()
     session.refresh(desafio)
     return avaliar_abertas(session, desafio, tentativa, momento)
 

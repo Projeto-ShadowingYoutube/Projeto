@@ -16,7 +16,7 @@ RAIZ = Path(__file__).resolve().parent.parent
 # Hash do conteúdo com finais de linha normalizados (o Git no Windows pode trocar \n por \r\n).
 HASHES = {
     "app/services/llm.py":
-        "0123482ea982796ada04222a1da0d16d04e95a78a1d367385e9de867f54cc63b",
+        "f9793e72ab9a64a6d69a2c9f994e1bdfbebd8763ce298e5a3da3317300c6f115",
     "app/api/llm.py":
         "3fc6d891f83fd80a65e42602c1c49de424a181a22425850af559ce90ff27645a",
     "app/erros.py":

@@ -355,10 +355,14 @@ registrarPagina("reading", (raiz) => {
             partes.push(criar("p", { classe: "reading-acertos", texto: acertos }));
         } else if (resultado.estado === "erro_avaliacao") {
             partes.push(criar("p", { classe: "reading-erro", texto: mensagem || "Não foi possível corrigir as respostas agora." }));
-            partes.push(criar("p", { texto: "As suas respostas estão guardadas. Tente corrigir de novo em instantes." }));
-            const tentar = botao("TENTAR CORRIGIR DE NOVO", () => avaliarDeNovo(id, tentar), true);
-            tentar.id = "readingAvaliarDeNovo";
-            partes.push(tentar);
+            if (resultado.reavaliacoes_restantes > 0) {
+                partes.push(criar("p", { texto: "As suas respostas estão guardadas. Tente corrigir de novo em instantes." }));
+                const tentar = botao("TENTAR CORRIGIR DE NOVO", () => avaliarDeNovo(id, tentar), true);
+                tentar.id = "readingAvaliarDeNovo";
+                partes.push(tentar);
+            } else {
+                partes.push(criar("p", { texto: "As novas tentativas de correção deste desafio acabaram. As suas respostas estão guardadas; comece um novo desafio." }));
+            }
         } else {
             partes.push(criar("p", { texto: "A correção está em andamento." }));
             partes.push(botao("ATUALIZAR", () => abrirResultado(id)));

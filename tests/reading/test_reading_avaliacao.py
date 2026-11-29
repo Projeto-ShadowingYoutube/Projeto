@@ -332,3 +332,51 @@ def test_reavaliar_sem_tentativa(engine_teste):
         desafio, _ = rd.criar_desafio(s, usuario.id, fonte="wikipedia", modalidade="aberta", ppm=200)
         with pytest.raises(ra.AvaliacaoIndisponivel):
             ra.reavaliar(s, desafio)
+
+
+# --- Limite de novas correções ---
+
+def test_novas_correcoes_tem_limite_por_desafio(entrar_como, relogio, llm_falsa, engine_teste):
+    """Cada nova correção chama a LLM sem gastar a cota diária: no máximo MAX_REAVALIACOES por desafio."""
+    ana = entrar_como("ana@exemplo.com")
+    desafio_id = _pronto(ana, relogio)
+    llm_falsa.falhar(llm.LLMIndisponivel())
+    resposta = _enviar(ana, desafio_id)
+    assert resposta.status_code == 502
+    assert ana.get(f"{URL}/{desafio_id}/resultado").json()["reavaliacoes_restantes"] == ra.MAX_REAVALIACOES
+
+    for restantes in range(ra.MAX_REAVALIACOES - 1, -1, -1):
+        llm_falsa.falhar(llm.LLMIndisponivel())
+        assert ana.post(f"{URL}/{desafio_id}/avaliar").status_code == 502
+        assert ana.get(f"{URL}/{desafio_id}/resultado").json()["reavaliacoes_restantes"] == restantes
+    chamadas_antes = len(llm_falsa.chamadas)
+
+    resposta = ana.post(f"{URL}/{desafio_id}/avaliar")
+    assert resposta.status_code == 409 and resposta.json()["codigo"] == "limite_de_reavaliacoes"
+    assert len(llm_falsa.chamadas) == chamadas_antes
+    desafio, tentativa = _no_banco(engine_teste, desafio_id)
+    assert desafio.estado == "erro_avaliacao" and desafio.reavaliacoes == ra.MAX_REAVALIACOES
+    assert tentativa.respostas == RESPOSTAS  # as respostas continuam guardadas
+
+
+def test_desafio_preso_em_avaliando_tambem_conta_no_limite(entrar_como, relogio, llm_falsa, engine_teste):
+    ana = entrar_como("ana@exemplo.com")
+    desafio_id = _pronto(ana, relogio)
+    _forcar_avaliando(engine_teste, desafio_id, enviado_em=relogio.agora - timedelta(minutes=5))
+    with Session(engine_teste) as s:
+        desafio = s.get(ReadingChallenge, desafio_id)
+        desafio.reavaliacoes = ra.MAX_REAVALIACOES
+        s.add(desafio)
+        s.commit()
+
+    resposta = ana.post(f"{URL}/{desafio_id}/avaliar")
+    assert resposta.status_code == 409 and resposta.json()["codigo"] == "limite_de_reavaliacoes"
+    assert llm_falsa.chamadas == []
+
+
+def test_correcao_feita_de_primeira_nao_gasta_novas_tentativas(entrar_como, relogio, llm_falsa):
+    ana = entrar_como("ana@exemplo.com")
+    desafio_id = _pronto(ana, relogio)
+    llm_falsa.responder(correcoes(1, 1, 1, 1, 1))
+
+    assert _enviar(ana, desafio_id).json()["reavaliacoes_restantes"] == ra.MAX_REAVALIACOES

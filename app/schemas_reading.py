@@ -199,6 +199,7 @@ class ResultadoDesafio(BaseModel):
     avaliado_em: datetime | None
     texto: TextoDoDesafio
     perguntas: list[PerguntaCorrigida]
+    reavaliacoes_restantes: int  # quantas vezes ainda dá para pedir "tentar corrigir de novo"
 
 
 # --- Bloco R8: correção das abertas pela LLM ---

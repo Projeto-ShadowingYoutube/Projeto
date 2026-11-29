@@ -200,11 +200,29 @@ def test_timeout_vira_tempo_esgotado_sem_repetir(provedor):
     assert len(provedor.pedidos) == 1
 
 
-def test_falha_de_conexao_vira_indisponivel(provedor):
-    provedor.respostas.append(requests.ConnectionError())
+def test_falha_de_conexao_duas_vezes_vira_indisponivel(provedor):
+    provedor.respostas += [requests.ConnectionError(), requests.ConnectionError()]
 
     with pytest.raises(llm.LLMIndisponivel):
         gerar()
+    assert len(provedor.pedidos) == 2
+
+
+def test_conexao_caida_tem_uma_nova_tentativa(provedor):
+    """Depois de um tempo parado, o provedor fecha a conexão reaproveitada: só a primeira chamada falha."""
+    provedor.respostas += [requests.ConnectionError("Connection aborted"), conteudo('{"nota": 7, "comentario": "ok"}')]
+
+    assert gerar().nota == 7
+    assert len(provedor.pedidos) == 2 and provedor.pedidos[0] == provedor.pedidos[1]
+
+
+def test_timeout_de_conexao_nao_repete(provedor):
+    """ConnectTimeout também é um ConnectionError, mas é timeout: não repete."""
+    provedor.respostas.append(requests.ConnectTimeout())
+
+    with pytest.raises(llm.LLMTempoEsgotado):
+        gerar()
+    assert len(provedor.pedidos) == 1
 
 
 def test_limite_do_provedor_429(provedor):
@@ -233,6 +251,7 @@ def test_a_chave_nunca_vai_para_o_log(provedor, caplog):
     caplog.set_level(logging.INFO, logger="uvicorn.error")
     provedor.respostas += [RespostaHTTP(401, {"error": "bad key"}), RespostaHTTP(500, {"error": "x"}),
                            RespostaHTTP(429, {"error": "q"}), requests.ReadTimeout(), requests.ConnectionError(),
+                           requests.ConnectionError(),
                            RespostaHTTP(200, {"sem": "choices"}),
                            conteudo("lixo"), conteudo("lixo"), conteudo('{"nota": 1, "comentario": "x"}')]
 

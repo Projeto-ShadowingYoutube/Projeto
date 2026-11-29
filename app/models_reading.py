@@ -44,6 +44,7 @@ class ReadingChallenge(SQLModel, table=True):
     estado: str = "lendo"      # lendo → respondendo → concluido (ou erro_avaliacao)
     usou_reserva: bool = False  # as perguntas vieram do texto de reserva (fallback), e não da LLM
     modelo_llm: str | None = None  # modelo que gerou as perguntas
+    reavaliacoes: int = 0      # quantas vezes a pessoa pediu "tentar corrigir de novo" (limite: MAX_REAVALIACOES)
     iniciado_em: NaiveDatetime = Field(default_factory=agora)  # base da conferência do tempo no servidor
     leitura_encerrada_em: NaiveDatetime | None = None
 

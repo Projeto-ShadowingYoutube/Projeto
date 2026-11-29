@@ -13,8 +13,8 @@ Respostas (R7): POST /respostas grava a tentativa (e corrige a múltipla escolha
 resultado. As regras ficam em app/services/reading_correcao.py.
 
 Abertas (R8): o POST /respostas grava as respostas e só depois chama a LLM para corrigir; se a LLM falhar, o estado
-fica "erro_avaliacao", o erro padrão da LLM sai (502/503/504) e POST /avaliar tenta de novo
-(app/services/reading_avaliacao.py).
+fica "erro_avaliacao", o erro padrão da LLM sai (502/503/504) e POST /avaliar tenta de novo, no máximo
+MAX_REAVALIACOES vezes (app/services/reading_avaliacao.py).
 """
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.responses import HTMLResponse
@@ -132,6 +132,9 @@ def avaliar_de_novo(desafio: ReadingChallenge = Depends(_desafio), session: Sess
     except ra.AvaliacaoIndisponivel:
         raise ErroDaApi(409, "Este desafio não está aguardando uma nova correção.",
                         codigo="avaliacao_indisponivel") from None
+    except ra.LimiteDeReavaliacoes:
+        raise ErroDaApi(409, f"Este desafio já foi corrigido de novo {ra.MAX_REAVALIACOES} vezes. As suas respostas "
+                        "continuam guardadas; comece um novo desafio.", codigo="limite_de_reavaliacoes") from None
     return _resultado(session, desafio, tentativa)
 
 
@@ -163,6 +166,7 @@ def _resultado(session: Session, desafio: ReadingChallenge, tentativa) -> dict:
         "tempo_resposta_segundos": tentativa.tempo_resposta_segundos,
         "enviado_em": tentativa.enviado_em, "avaliado_em": tentativa.avaliado_em,
         "texto": _texto(session.get(ReadingText, desafio.texto_id)), "perguntas": perguntas,
+        "reavaliacoes_restantes": ra.reavaliacoes_restantes(desafio),
     }
 
 
