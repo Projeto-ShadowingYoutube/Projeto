@@ -117,3 +117,4 @@ import app.models_reading  # noqa: E402, F401
 import app.models_speaking  # noqa: E402, F401
 
 # Membro 3 (Writing)
+import app.models_writing  # noqa: E402, F401

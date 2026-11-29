@@ -1,0 +1,324 @@
+/* Writing Challenge (Membro 3). Só variáveis de tema da base (base.css): claro e escuro funcionam sozinhos. */
+
+.writing {
+    max-width: 1080px;
+    margin: 24px auto;
+    padding: 0 16px;
+    color: var(--text-main);
+    /* Cores das 5 categorias da correção: legíveis no tema claro e no escuro (fundo translúcido + sublinhado). */
+    --cat-gramatica: #ef4444;
+    --cat-vocabulario: #f59e0b;
+    --cat-coerencia: #3b82f6;
+    --cat-organizacao: #a855f7;
+    --cat-atendimento_tarefa: #10b981;
+}
+
+.cat-gramatica { --cor: var(--cat-gramatica); }
+.cat-vocabulario { --cor: var(--cat-vocabulario); }
+.cat-coerencia { --cor: var(--cat-coerencia); }
+.cat-organizacao { --cor: var(--cat-organizacao); }
+.cat-atendimento_tarefa { --cor: var(--cat-atendimento_tarefa); }
+
+.writing-tela {
+    background: var(--card-bg);
+    border: 1px solid var(--border-color);
+    border-radius: 16px;
+    padding: 24px;
+    backdrop-filter: blur(10px);
+}
+
+.writing-tela[hidden] { display: none; }
+
+.writing-cabecalho {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 16px;
+    flex-wrap: wrap;
+    margin-bottom: 12px;
+}
+
+.writing-titulo { margin: 0; font-size: 1.5rem; }
+.writing-subtitulo { margin: 28px 0 12px; font-size: 1.1rem; }
+.writing-instrucao, .writing-nota, .writing-detalhe, .writing-cota { color: var(--text-sub); }
+.writing-nota { font-size: 0.9rem; }
+
+/* Início: categorias */
+.writing-categorias {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+    gap: 12px;
+}
+
+.writing-categoria-botao,
+.writing-recente {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+    text-align: left;
+    padding: 14px 16px;
+    border-radius: 12px;
+    border: 1px solid var(--border-color);
+    background: var(--bg-button);
+    color: var(--text-main);
+    cursor: pointer;
+    transition: background 0.15s, transform 0.15s;
+}
+
+.writing-categoria-botao:hover:not(:disabled),
+.writing-recente:hover { background: var(--button-hover); transform: translateY(-1px); }
+.writing-categoria-botao:disabled { opacity: 0.6; cursor: wait; }
+.writing-categoria-botao span,
+.writing-recente-detalhe { color: var(--text-sub); font-size: 0.85rem; }
+.writing-categoria-botao.surpresa { border-style: dashed; }
+
+/* Início: redações recentes */
+.writing-recentes { display: flex; flex-direction: column; gap: 8px; }
+.writing-recente { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 10px; width: 100%; }
+.writing-recente-detalhe { margin-left: auto; }
+
+.writing-estado {
+    font-size: 0.75rem;
+    padding: 2px 8px;
+    border-radius: 999px;
+    border: 1px solid var(--border-color);
+}
+.writing-estado.rascunho { color: #f59e0b; border-color: #f59e0b; }
+.writing-estado.enviada { color: #3b82f6; border-color: #3b82f6; }
+.writing-estado.avaliada { color: #10b981; border-color: #10b981; }
+.writing-estado.erro_avaliacao { color: #ef4444; border-color: #ef4444; }
+
+/* Editor */
+.writing-categoria { font-weight: 700; margin-right: 8px; }
+
+.writing-timer {
+    font-variant-numeric: tabular-nums;
+    font-size: 1.4rem;
+    font-weight: 700;
+    padding: 4px 12px;
+    border-radius: 8px;
+    border: 1px solid var(--border-color);
+}
+.writing-timer.acabando { color: #ef4444; border-color: #ef4444; }
+
+.writing-enunciado {
+    font-size: 1.05rem;
+    line-height: 1.6;
+    padding: 12px 16px;
+    border-left: 3px solid var(--border-color);
+    background: var(--bg-button);
+    border-radius: 0 8px 8px 0;
+}
+
+.writing-texto {
+    width: 100%;
+    min-height: 360px;
+    resize: vertical;
+    box-sizing: border-box;
+    padding: 14px 16px;
+    font-size: 1rem;
+    line-height: 1.7;
+    border-radius: 12px;
+    border: 1px solid var(--border-color);
+    background: var(--input-bg);
+    color: var(--input-text);
+}
+.writing-texto:read-only { opacity: 0.75; }
+
+.writing-rodape {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    margin: 8px 0 12px;
+    font-size: 0.9rem;
+    color: var(--text-sub);
+}
+.writing-contador.atingiu { color: #10b981; }
+.writing-salvo.erro { color: #ef4444; }
+
+.writing-acoes {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+    margin-top: 16px;
+}
+.writing-dica { margin-left: auto; color: var(--text-sub); font-size: 0.9rem; }
+
+.writing-botao {
+    padding: 10px 18px;
+    border-radius: 10px;
+    border: 1px solid var(--border-color);
+    background: var(--bg-button);
+    color: var(--text-main);
+    cursor: pointer;
+}
+.writing-botao:hover:not(:disabled) { background: var(--button-hover); }
+.writing-botao.principal { background: var(--btn-criar-deck); border-color: transparent; color: #fff; font-weight: 600; }
+.writing-botao:disabled { opacity: 0.5; cursor: not-allowed; }
+
+/* Fim */
+.writing-fim-texto { font-size: 1.1rem; }
+.writing-fim-aviso { color: var(--text-sub); }
+
+/* Redações recentes: nota */
+.writing-nota-recente {
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    padding: 2px 8px;
+    border-radius: 6px;
+    background: var(--card-bg);
+    border: 1px solid var(--border-color);
+}
+
+/* Resultado */
+.writing-nota-geral { display: flex; align-items: baseline; gap: 6px; color: var(--text-sub); }
+.writing-nota-geral strong { font-size: 2rem; color: var(--text-main); font-variant-numeric: tabular-nums; }
+
+.writing-resultado {
+    text-align: left;  /* a base centraliza o conteúdo; para ler a redação e os comentários, à esquerda é melhor */
+    display: grid;
+    grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);  /* D19: redação à esquerda, notas à direita */
+    gap: 24px;
+    margin-top: 8px;
+}
+
+.writing-redacao {
+    white-space: pre-wrap;  /* preserva as quebras de linha da redação */
+    overflow-wrap: anywhere;
+    line-height: 1.8;
+    padding: 14px 16px;
+    border-radius: 12px;
+    border: 1px solid var(--border-color);
+    background: var(--bg-button);
+}
+
+.writing-marca {
+    color: inherit;
+    background: color-mix(in srgb, var(--cor) 22%, transparent);
+    border-bottom: 2px solid var(--cor);
+    border-radius: 3px;
+    padding: 0 1px;
+    cursor: pointer;
+}
+.writing-marca:hover, .writing-marca:focus-visible { background: color-mix(in srgb, var(--cor) 38%, transparent); }
+.writing-marca:focus-visible { outline: 2px solid var(--cor); outline-offset: 1px; }
+.writing-marca.ativa { background: color-mix(in srgb, var(--cor) 50%, transparent); }
+
+.writing-legenda { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 10px 0; font-size: 0.85rem; }
+.writing-legenda-item::before {
+    content: "";
+    display: inline-block;
+    width: 10px;
+    height: 10px;
+    margin-right: 6px;
+    border-radius: 2px;
+    background: var(--cor);
+}
+
+.writing-trecho-detalhe {
+    padding: 14px 16px;
+    border-radius: 12px;
+    border: 1px solid var(--border-color);
+    background: var(--card-bg);
+}
+.writing-trecho-detalhe p { margin: 6px 0; }
+.writing-trecho-dica { color: var(--text-sub); }
+.writing-trecho-titulo { font-weight: 700; color: var(--cor); }
+.writing-trecho-detalhe blockquote {
+    margin: 8px 0;
+    padding: 4px 12px;
+    border-left: 3px solid var(--border-color);
+    font-style: italic;
+}
+.writing-botao.pequeno { padding: 6px 12px; font-size: 0.9rem; }
+
+.writing-notas { display: flex; flex-direction: column; gap: 10px; }
+.writing-nota {
+    padding: 10px 12px;
+    border-radius: 10px;
+    border: 1px solid var(--border-color);
+    border-left: 4px solid var(--cor);
+    background: var(--bg-button);
+}
+.writing-nota p { margin: 6px 0 0; font-size: 0.9rem; }
+.writing-nota-titulo { display: flex; justify-content: space-between; font-weight: 600; }
+.writing-nota-titulo strong { font-variant-numeric: tabular-nums; }
+.writing-nota-barra {
+    height: 6px;
+    margin-top: 6px;
+    border-radius: 999px;
+    background: var(--border-color);
+    overflow: hidden;
+}
+.writing-nota-barra span { display: block; height: 100%; background: var(--cor); }
+.writing-nota-trechos { display: block; margin-top: 4px; font-size: 0.8rem; color: var(--text-sub); }
+.writing-resumo { line-height: 1.6; }
+
+/* Rewrite Challenge */
+.writing-rodada { color: var(--text-sub); font-weight: 600; }
+.writing-rw-problemas, .writing-rw-historico { display: flex; flex-direction: column; gap: 12px; text-align: left; }
+.writing-rw-problema, .writing-rw-item {
+    padding: 14px 16px;
+    border-radius: 12px;
+    border: 1px solid var(--border-color);
+    border-left: 4px solid var(--cor);
+    background: var(--bg-button);
+}
+.writing-rw-problema p, .writing-rw-item p { margin: 6px 0; }
+.writing-rw-frase { line-height: 1.7; }
+.writing-rw-frase .writing-marca { cursor: default; }
+.writing-rw-texto {
+    width: 100%;
+    box-sizing: border-box;
+    margin-top: 8px;
+    padding: 10px 12px;
+    font-size: 1rem;
+    line-height: 1.6;
+    resize: vertical;
+    border-radius: 10px;
+    border: 1px solid var(--border-color);
+    background: var(--input-bg);
+    color: var(--input-text);
+}
+.writing-rw-texto:read-only { opacity: 0.75; }
+.writing-rw-item-cabecalho { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; font-weight: 600; }
+.writing-veredito { font-variant-numeric: tabular-nums; }
+.writing-veredito.melhorou { color: #10b981; }
+.writing-veredito.nao { color: #ef4444; }
+.writing-rw-comparacao { line-height: 1.8; white-space: pre-wrap; overflow-wrap: anywhere; }
+.writing-rw-comparacao del {
+    color: #ef4444;
+    background: color-mix(in srgb, #ef4444 15%, transparent);
+    text-decoration: line-through;
+}
+.writing-rw-comparacao ins {
+    color: #10b981;
+    background: color-mix(in srgb, #10b981 15%, transparent);
+    text-decoration: none;
+    font-weight: 600;
+}
+.writing-rw-comentario { color: var(--text-sub); }
+/* Erro na própria tela (todas as telas do Writing; ver avisar() no writing.js). */
+.writing-erro {
+    margin: 12px 0 0;
+    padding: 10px 14px;
+    border-radius: 10px;
+    border: 1px solid #ef4444;
+    background: color-mix(in srgb, #ef4444 12%, transparent);
+    color: #ef4444;
+    text-align: left;
+}
+.writing-erro[hidden] { display: none; }
+
+@media (max-width: 800px) {
+    .writing-resultado { grid-template-columns: 1fr; }
+    .writing-resultado-notas { order: -1; }  /* no celular, as notas vêm antes da redação */
+}
+
+@media (max-width: 600px) {
+    .writing-tela { padding: 16px; }
+    .writing-texto { min-height: 260px; }
+    .writing-dica { margin-left: 0; width: 100%; order: -1; }
+}

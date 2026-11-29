@@ -18,6 +18,7 @@ import "./paginas/reading.js";
 import "./paginas/speaking.js";
 
 // Membro 3 (Writing): import "./paginas/writing.js";
+import "./paginas/writing.js";
 
 iniciarTema();
 iniciarModalErro();
