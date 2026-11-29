@@ -51,6 +51,8 @@ def provedor(monkeypatch):
     monkeypatch.setattr(config, "LLM_BASE_URL", "https://provedor.exemplo/v1/")
     monkeypatch.setattr(config, "LLM_MODELO", "modelo-x")
     monkeypatch.setattr(config, "LLM_MODO_JSON", True)
+    monkeypatch.setattr(config, "LLM_TEMPERATURA", 0.2)
+    monkeypatch.setattr(config, "LLM_PARAMETROS_EXTRAS", {})
     falso = SimpleNamespace(respostas=[], pedidos=[])
 
     def post(url, json=None, headers=None, timeout=None):
@@ -118,6 +120,44 @@ def test_modo_json_desligado_nao_envia_response_format(provedor, monkeypatch):
     assert "response_format" not in provedor.pedidos[0]["json"]
 
 
+def test_temperatura_padrao_vem_do_env(provedor):
+    provedor.respostas.append(conteudo('{"nota": 1, "comentario": "x"}'))
+
+    gerar()
+
+    assert provedor.pedidos[0]["json"]["temperature"] == 0.2
+
+
+def test_temperatura_vazia_nao_e_enviada(provedor, monkeypatch):
+    """Os modelos Claude 4.7+ e Claude 5 recusam temperatura < 1: com LLM_TEMPERATURA vazia, ela não vai no corpo."""
+    monkeypatch.setattr(config, "LLM_TEMPERATURA", None)
+    provedor.respostas.append(conteudo('{"nota": 1, "comentario": "x"}'))
+
+    gerar()
+
+    assert "temperature" not in provedor.pedidos[0]["json"]
+
+
+def test_temperatura_explicita_da_feature_vale_mais_que_o_env(provedor):
+    provedor.respostas.append(conteudo('{"nota": 1, "comentario": "x"}'))
+
+    llm.gerar_json(sistema="s", usuario="u", modelo=Correcao, temperatura=0.7)
+
+    assert provedor.pedidos[0]["json"]["temperature"] == 0.7
+
+
+def test_parametros_extras_vao_no_corpo_sem_trocar_modelo_nem_mensagens(provedor, monkeypatch):
+    monkeypatch.setattr(config, "LLM_PARAMETROS_EXTRAS", {"thinking": {"type": "disabled"}, "model": "outro"})
+    provedor.respostas.append(conteudo('{"nota": 1, "comentario": "x"}'))
+
+    gerar()
+
+    corpo = provedor.pedidos[0]["json"]
+    assert corpo["thinking"] == {"type": "disabled"}
+    assert corpo["model"] == "modelo-x"  # o .env já recusa "model" nos extras; mesmo assim, o modelo configurado vence
+    assert len(corpo["messages"]) == 2
+
+
 # --- Resposta fora do formato: uma nova tentativa ---
 
 def test_resposta_invalida_tem_uma_nova_tentativa_com_os_problemas(provedor):
@@ -171,6 +211,13 @@ def test_limite_do_provedor_429(provedor):
     provedor.respostas.append(RespostaHTTP(429, {"error": "quota"}))
 
     with pytest.raises(llm.LLMIndisponivel, match="limite de uso"):
+        gerar()
+
+
+def test_sem_credito_no_provedor_402(provedor):
+    provedor.respostas.append(RespostaHTTP(402, {"error": "insufficient balance"}))
+
+    with pytest.raises(llm.LLMIndisponivel, match="sem crédito"):
         gerar()
 
 

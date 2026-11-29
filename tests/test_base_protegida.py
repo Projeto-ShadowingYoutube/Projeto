@@ -16,8 +16,9 @@ RAIZ = Path(__file__).resolve().parent.parent
 
 # Hash do conteúdo com finais de linha normalizados (o Git no Windows pode trocar \n por \r\n).
 HASHES = {
+    # Membro 4 (29/11): LLM_TEMPERATURA, LLM_PARAMETROS_EXTRAS e mensagem do 402 (README, "Use a sua própria chave").
     "app/services/llm.py":
-        "ce17af77522f15da622507c8fcf85ba598fe9b65b445daa64bfc84929d59064f",
+        "1fe37b970ad6d1980eeeeff825605da9f4b69d9f436af87621fcd5345222c390",
     "app/api/llm.py":
         "f3e7b33c64786589ea1828c02e930a8317af969580526d96f7de02d2fec81a4a",
     "app/erros.py":

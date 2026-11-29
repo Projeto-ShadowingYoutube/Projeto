@@ -4,10 +4,12 @@ Tudo o que o app gera ao rodar (banco, cache, vídeos, modelo de fala) fica em d
 O que muda entre ambientes (desenvolvimento, teste, produção) vem de variáveis de ambiente ou do
 arquivo .env na raiz do projeto (ver .env.example); sem elas, valem os padrões abaixo.
 """
+import json
 from pathlib import Path
 from typing import Literal
 
-from pydantic import SecretStr
+from limits import parse
+from pydantic import SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 RAIZ_APP = Path(__file__).resolve().parent
@@ -40,6 +42,37 @@ class Configuracoes(BaseSettings):
     llm_timeout_segundos: float = 60
     # Pede ao provedor resposta em JSON (response_format). Desligue só se o provedor recusar esse parâmetro.
     llm_modo_json: bool = True
+    # Temperatura enviada ao provedor. Vazio = não envia (os modelos Claude 4.7+ e Claude 5 recusam temperatura < 1).
+    llm_temperatura: str = "0.2"
+    # Objeto JSON somado ao corpo de cada chamada, para opções próprias do provedor. Ex. (DeepSeek, sem raciocínio):
+    # {"thinking": {"type": "disabled"}}. Não pode trocar "model" nem "messages".
+    llm_parametros_extras: str = ""
+    # Desafios com IA que cada CONTA pode iniciar por dia, em cada feature (formato da biblioteca limits).
+    limite_desafios_llm: str = "10/day"
+
+    @field_validator("llm_temperatura")
+    @classmethod
+    def _temperatura_valida(cls, valor: str) -> str:
+        if valor.strip():
+            float(valor)  # ValueError vira erro de validação claro na subida do app
+        return valor
+
+    @field_validator("llm_parametros_extras")
+    @classmethod
+    def _extras_validos(cls, valor: str) -> str:
+        if valor.strip():
+            extras = json.loads(valor)
+            if not isinstance(extras, dict):
+                raise ValueError("LLM_PARAMETROS_EXTRAS precisa ser um objeto JSON, ex.: {\"chave\": \"valor\"}")
+            if {"model", "messages"} & extras.keys():
+                raise ValueError("LLM_PARAMETROS_EXTRAS não pode trocar \"model\" nem \"messages\"")
+        return valor
+
+    @field_validator("limite_desafios_llm")
+    @classmethod
+    def _limite_valido(cls, valor: str) -> str:
+        parse(valor)  # ex.: "10/day", "1/day", "100/day"
+        return valor
 
 
 configuracoes = Configuracoes()
@@ -51,9 +84,12 @@ LLM_MODELO = configuracoes.llm_modelo
 LLM_CHAVE = configuracoes.llm_chave.get_secret_value() if configuracoes.llm_chave else ""
 LLM_TIMEOUT_SEGUNDOS = configuracoes.llm_timeout_segundos
 LLM_MODO_JSON = configuracoes.llm_modo_json
+LLM_TEMPERATURA: float | None = float(configuracoes.llm_temperatura) if configuracoes.llm_temperatura.strip() else None
+LLM_PARAMETROS_EXTRAS: dict = (json.loads(configuracoes.llm_parametros_extras)
+                               if configuracoes.llm_parametros_extras.strip() else {})
 # Desafios com IA (Reading, Writing, Speaking): quantos cada CONTA pode iniciar por dia, em cada feature.
-# Cada desafio custa chamadas pagas à LLM (ver app/api/llm.py, dependência exigir_cota).
-LIMITE_DESAFIOS_LLM = "10/day"
+# Cada desafio custa chamadas pagas à LLM (ver app/api/llm.py, dependência exigir_cota). Padrão: 10 por dia.
+LIMITE_DESAFIOS_LLM = configuracoes.limite_desafios_llm
 
 # Sessão de login: nome do cookie e quanto tempo ela vale sem precisar entrar de novo.
 COOKIE_SESSAO = "sessao"

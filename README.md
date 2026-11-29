@@ -76,7 +76,15 @@ python -m app.migrar
 ```
 Na primeira vez, o comando cria `dados/estudos.db`. Nas outras, aplica só o que mudou (ou diz "Nada a fazer").
 
-**6. Rode o servidor** (de dentro da pasta `Projeto`, com a venv ativada):
+**6. Configure a IA com a sua chave** (necessária só para Reading, Writing e Speaking; o shadowing funciona sem):
+```bash
+python -m app.configurar
+```
+O comando mostra os provedores (há opções grátis), pede a **sua** chave sem mostrá-la na tela, grava no `.env` e
+faz uma chamada de teste. O `.env` não vai para o Git. Detalhes em
+[Use a sua própria chave de IA](#-use-a-sua-própria-chave-de-ia).
+
+**7. Rode o servidor** (de dentro da pasta `Projeto`, com a venv ativada):
 ```bash
 python -m uvicorn app.main:app --reload
 ```
@@ -402,6 +410,32 @@ navegador e sobrevivem a F5, logout e reinício do servidor.
 - **Tolerância temporal** (o critério de "no ritmo" do gravador, 15%) continua fixa no código
   (`TOLERANCIA_RITMO` em `static/js/componentes/gravador.js`), por decisão do projeto.
 
+## 🔑 Use a sua própria chave de IA
+
+Este repositório **não traz chave nenhuma**. Quem roda o app usa a própria conta de um provedor de IA, e o custo (ou
+o limite grátis) é dessa conta. O jeito mais fácil:
+
+```bash
+python -m app.configurar          # escolhe o provedor, cola a chave, grava o .env e testa
+python -m app.configurar --testar # só testa a configuração atual
+```
+
+| Provedor | Custo | Onde criar a chave | Observações |
+|---|---|---|---|
+| Groq | grátis, com limite diário | https://console.groq.com/keys | Muito rápido |
+| OpenRouter | grátis nos modelos que terminam em `:free` | https://openrouter.ai/settings/keys | Escolha o modelo em https://openrouter.ai/models (filtre por preço 0). Use `LLM_MODO_JSON=false` |
+| Gemini (Google) | plano grátis com limites | https://aistudio.google.com/apikey | No plano grátis, o Google pode usar os textos enviados para melhorar os produtos |
+| DeepSeek | pago, barato (crédito pré-pago) | https://platform.deepseek.com/api_keys | `LLM_PARAMETROS_EXTRAS='{"thinking":{"type":"disabled"}}'` deixa mais rápido e mais barato |
+| Claude (Anthropic) | pago | https://platform.claude.com/settings/keys | `LLM_MODO_JSON=false`. Nos modelos Claude 4.7+ e Claude 5, deixe `LLM_TEMPERATURA=` vazio |
+| Ollama | grátis, no seu computador | não precisa | Precisa do Ollama instalado e do modelo baixado; lento sem placa de vídeo |
+
+- **Limites grátis são da sua conta:** quando acabarem no dia, as funções de IA respondem "serviço indisponível" até
+  o limite renovar. O shadowing (vídeos, karaokê, revisão) não usa IA e continua funcionando.
+- **Privacidade:** o texto da redação, as respostas do Reading e a transcrição da fala vão para o provedor
+  escolhido. Não escreva dados pessoais. Nos planos grátis, o provedor pode usar esses textos.
+- **Nunca** coloque a chave no `.env.example`, num commit ou num print de tela. Vazou? Apague a chave no site do
+  provedor e crie outra.
+
 ## 🤖 LLM e desafios com IA (Reading, Writing, Speaking)
 
 As três atividades novas (Reading, Writing e Speaking Challenge) usam um **serviço único de LLM**:
@@ -416,7 +450,10 @@ só mudar o `.env`; o código das features não muda.
 | `LLM_BASE_URL` | Gemini (`https://generativelanguage.googleapis.com/v1beta/openai/`) | Endereço da API |
 | `LLM_MODELO` | `gemini-flash-latest` | Nome do modelo (confira no painel do provedor) |
 | `LLM_TIMEOUT_SEGUNDOS` | 60 | Espera máxima por uma resposta |
-| `LLM_MODO_JSON` | true | Pede resposta em JSON ao provedor (`response_format`) |
+| `LLM_MODO_JSON` | true | Pede resposta em JSON ao provedor (`response_format`). Desligue no Claude e no OpenRouter |
+| `LLM_TEMPERATURA` | 0.2 | Temperatura enviada. **Vazio = não envia** (os modelos Claude 4.7+ e Claude 5 recusam) |
+| `LLM_PARAMETROS_EXTRAS` | vazio | Objeto JSON somado ao corpo de cada chamada, entre aspas simples. Ex. (DeepSeek sem raciocínio): `'{"thinking":{"type":"disabled"}}'` |
+| `LIMITE_DESAFIOS_LLM` | `10/day` | Desafios com IA que cada conta pode iniciar por dia, em cada feature (ex.: `1/day`) |
 
 Decisão da equipe (reunião de 07/11): **Gemini Flash gratuito no desenvolvimento** (cada membro cria a própria chave
 em https://aistudio.google.com/apikey, nunca no Git) e **Gemini Flash pago no deploy**. A LLM roda só pela API do

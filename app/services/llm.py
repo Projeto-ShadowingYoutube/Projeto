@@ -18,6 +18,8 @@ Uso (sempre numa rota "def" ou em asyncio.to_thread: a chamada é bloqueante e p
 Como funciona:
 - Fala com qualquer provedor que tenha a API no formato da OpenAI (POST {LLM_BASE_URL}/chat/completions).
   Trocar de provedor (Gemini, DeepSeek, Groq, Ollama local) é só mudar o .env: LLM_BASE_URL, LLM_MODELO, LLM_CHAVE.
+  Diferenças entre provedores também ficam no .env: LLM_TEMPERATURA (vazio = não envia), LLM_PARAMETROS_EXTRAS
+  (objeto JSON somado ao corpo da chamada) e LLM_MODO_JSON.
 - O schema do modelo Pydantic vai junto das instruções, e a resposta é validada com ele.
 - Resposta fora do formato: UMA nova tentativa, mostrando os erros ao modelo. Falhou de novo → LLMRespostaInvalida.
   Timeout e falhas de rede NÃO são repetidos (a pessoa já esperou o timeout inteiro).
@@ -99,11 +101,12 @@ def modelo_em_uso() -> str:
     return config.LLM_MODELO
 
 
-def gerar_json(*, sistema: str, usuario: str, modelo: type[T], temperatura: float = 0.2,
+def gerar_json(*, sistema: str, usuario: str, modelo: type[T], temperatura: float | None = None,
                max_tokens: int | None = None) -> T:
     """Pede uma resposta em JSON e devolve um objeto `modelo` já validado.
 
     sistema: as instruções da tarefa (o "papel" do modelo). usuario: o conteúdo a processar (texto, redação...).
+    temperatura: None usa LLM_TEMPERATURA do .env; se ela estiver vazia, nenhuma temperatura é enviada.
     Levanta LLMNaoConfigurada, LLMIndisponivel, LLMTempoEsgotado ou LLMRespostaInvalida.
     """
     if not configurada():
@@ -136,9 +139,13 @@ def _extrair_json(texto: str) -> str:
     return texto[inicio:fim + 1] if inicio != -1 and fim > inicio else texto
 
 
-def _chamar(mensagens: list[dict], temperatura: float, max_tokens: int | None) -> str:
+def _chamar(mensagens: list[dict], temperatura: float | None, max_tokens: int | None) -> str:
     """Uma chamada a /chat/completions. Devolve o texto da resposta."""
-    corpo = {"model": config.LLM_MODELO, "messages": mensagens, "temperature": temperatura}
+    corpo = {**config.LLM_PARAMETROS_EXTRAS, "model": config.LLM_MODELO, "messages": mensagens}
+    if temperatura is None:
+        temperatura = config.LLM_TEMPERATURA
+    if temperatura is not None:
+        corpo["temperature"] = temperatura
     if max_tokens:
         corpo["max_tokens"] = max_tokens
     if config.LLM_MODO_JSON:
@@ -159,6 +166,9 @@ def _chamar(mensagens: list[dict], temperatura: float, max_tokens: int | None) -
     if resposta.status_code == 429:
         logger.warning("LLM: o provedor recusou por limite de uso (429)")
         raise LLMIndisponivel("O serviço de IA atingiu o limite de uso. Tente de novo em alguns minutos.")
+    if resposta.status_code == 402:
+        logger.error("LLM: o provedor recusou por falta de crédito (402). Confira o saldo da conta do provedor.")
+        raise LLMIndisponivel("A conta do provedor de IA está sem crédito. Avise quem administra o app.")
     if resposta.status_code in (401, 403):
         logger.error("LLM: o provedor recusou a chave (%s). Confira LLM_CHAVE e LLM_BASE_URL.", resposta.status_code)
         raise LLMIndisponivel()
