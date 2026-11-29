@@ -10,6 +10,7 @@ from app.models_speaking import (
     ABANDONADA,
     EM_ANDAMENTO,
     ERRO,
+    PROCESSANDO,
     SpeakingAnswer,
     SpeakingQuestion,
     SpeakingSession,
@@ -102,6 +103,7 @@ def visao_completa(session: Session, sessao: SpeakingSession) -> dict:
         "reprocessamentos_restantes": restantes,
         "pode_reprocessar": (sessao.estado == ERRO and sessao.erro not in speaking_processamento.NAO_REPROCESSAVEIS
                              and restantes > 0),
+        "andamento": speaking_processamento.andamento(sessao.id) if sessao.estado == PROCESSANDO else None,
         "respostas": [
             {
                 "ordem": resposta.ordem,

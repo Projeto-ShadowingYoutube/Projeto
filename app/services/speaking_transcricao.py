@@ -11,6 +11,7 @@ reprocessada); sem fala, devolve [] (a resposta recebe métricas zeradas).
 Funções bloqueantes (FFmpeg e Vosk): chame em rota "def", em asyncio.to_thread ou numa tarefa em segundo plano.
 """
 import subprocess
+import time
 from pathlib import Path
 
 from app.services import alinhamento, midia
@@ -41,6 +42,31 @@ def pcm_da_gravacao(caminho: Path) -> bytes:
 def duracao(pcm: bytes) -> float:
     """Duração do áudio, em segundos, medida pelo tamanho do PCM (não depende do que o navegador informou)."""
     return len(pcm) / BYTES_POR_SEGUNDO
+
+
+ESPERA_MAXIMA_MODELO = 600  # segundos esperando o download do modelo antes de desistir (a bateria vai para "erro")
+
+
+def preparar_modelo() -> None:
+    """Se o modelo do Vosk não estiver no disco, começa a baixá-lo em segundo plano (não espera)."""
+    alinhamento.iniciar_download()
+
+
+def esperar_modelo(ao_progredir=None) -> None:
+    """Garante o modelo do Vosk carregado. Se ele ainda estiver sendo baixado, espera até ESPERA_MAXIMA_MODELO,
+    chamando ao_progredir(estado_do_modelo) a cada segundo. Lança TranscricaoIndisponivel se não ficar pronto."""
+    if alinhamento._carregar_modelo() is not None:
+        return
+    limite = time.monotonic() + ESPERA_MAXIMA_MODELO
+    while time.monotonic() < limite:
+        estado = alinhamento.estado_do_modelo()
+        if estado["estado"] != "baixando":
+            break
+        if ao_progredir:
+            ao_progredir(estado)
+        time.sleep(1)
+    if alinhamento._carregar_modelo() is None:
+        raise TranscricaoIndisponivel()
 
 
 def transcrever(pcm: bytes) -> list[tuple[str, float, float]]:

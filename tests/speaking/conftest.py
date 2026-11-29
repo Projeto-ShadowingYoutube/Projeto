@@ -103,6 +103,7 @@ def vosk_falso(request, monkeypatch):
     falso = VoskFalso()
     monkeypatch.setattr(alinhamento, "_carregar_modelo", falso.carregar_modelo)
     monkeypatch.setattr(alinhamento, "reconhecer", falso.reconhecer)
+    monkeypatch.setattr(alinhamento, "iniciar_download", lambda: None)  # nunca baixa o modelo de verdade
     return falso
 
 

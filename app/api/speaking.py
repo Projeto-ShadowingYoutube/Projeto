@@ -19,7 +19,7 @@ from app.erros import ErroDaApi
 from app.models import Usuario
 from app.models_speaking import SpeakingSession
 from app.schemas_speaking import NovaSessao, ResumoSessao, SessaoSpeaking
-from app.services import llm, speaking_processamento, speaking_respostas, speaking_sessoes
+from app.services import llm, speaking_processamento, speaking_respostas, speaking_sessoes, speaking_transcricao
 from app.services.speaking_processamento import LimiteDeReprocessamentos, NaoReprocessavel
 from app.services.speaking_respostas import (
     BateriaEncerrada,
@@ -39,6 +39,9 @@ paginas = APIRouter(default_response_class=HTMLResponse, include_in_schema=False
 
 @paginas.get("/speaking")
 def pagina_speaking(request: Request, usuario: Usuario | None = Depends(usuario_opcional)):
+    # Primeiro uso no servidor: o modelo de fala (~40 MB) começa a baixar já, em segundo plano, enquanto a pessoa
+    # escolhe, se prepara e grava. Assim ele costuma estar pronto quando a última resposta chega.
+    speaking_transcricao.preparar_modelo()
     return pagina_protegida(request, usuario, "speaking.html")
 
 # Exceção do serviço → (status, codigo).
@@ -85,6 +88,7 @@ def _sessao(
 def criar_sessao(
     dados: NovaSessao, usuario: Usuario = Depends(usuario_atual), session: Session = Depends(get_session),
 ):
+    speaking_transcricao.preparar_modelo()
     try:
         sessao = speaking_sessoes.criar(session, usuario, dados.quantidade)
     except SemPerguntas as erro:

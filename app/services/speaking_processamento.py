@@ -14,6 +14,7 @@
 """
 import logging
 import threading
+import time
 from datetime import timedelta
 
 from fastapi import BackgroundTasks
@@ -40,6 +41,45 @@ _semaforo = threading.Semaphore(TRANSCRICOES_SIMULTANEAS)
 _em_execucao: set[int] = set()
 _cadeado = threading.Lock()
 
+# Etapa de cada bateria em execução, para a tela mostrar o que está acontecendo (em memória, como _em_execucao).
+NA_FILA = "na_fila"
+PREPARANDO_RECONHECIMENTO = "preparando_reconhecimento"  # baixando o modelo do Vosk (primeiro uso no servidor)
+TRANSCREVENDO = "transcrevendo"
+AVALIANDO = "avaliando"
+_andamento: dict[int, dict] = {}
+
+
+def _marcar(sessao_id: int, etapa: str, **detalhes) -> None:
+    """Registra a etapa da bateria. Só reinicia o relógio da etapa quando ela muda (o progresso não o reinicia)."""
+    agora_ = time.monotonic()
+    with _cadeado:
+        anterior = _andamento.get(sessao_id)
+        mudou = anterior is None or anterior["etapa"] != etapa or anterior.get("atual") != detalhes.get("atual")
+        _andamento[sessao_id] = {
+            "etapa": etapa,
+            "inicio": anterior["inicio"] if anterior else agora_,
+            "desde": agora_ if mudou else anterior["desde"],
+            **detalhes,
+        }
+
+
+def andamento(sessao_id: int) -> dict | None:
+    """{"etapa", "atual", "total", "percentual", "segundos_na_etapa", "segundos_total"} ou None (não está rodando)."""
+    with _cadeado:
+        dados = _andamento.get(sessao_id)
+        if dados is None or sessao_id not in _em_execucao:
+            return None
+        dados = dict(dados)
+    agora_ = time.monotonic()
+    return {
+        "etapa": dados["etapa"],
+        "atual": dados.get("atual"),
+        "total": dados.get("total"),
+        "percentual": dados.get("percentual"),
+        "segundos_na_etapa": int(agora_ - dados["desde"]),
+        "segundos_total": int(agora_ - dados["inicio"]),
+    }
+
 
 class _FalhaNoProcessamento(Exception):
     def __init__(self, codigo: str):
@@ -56,6 +96,7 @@ def agendar(tarefas: BackgroundTasks, engine: Engine, sessao_id: int) -> None:
     """Marca a bateria como em execução JÁ (antes de a resposta sair) e agenda o processamento para depois dela."""
     with _cadeado:
         _em_execucao.add(sessao_id)
+    _marcar(sessao_id, NA_FILA)
     tarefas.add_task(processar, engine, sessao_id)
 
 
@@ -71,6 +112,7 @@ def processar(engine: Engine, sessao_id: int) -> None:
                 _transcrever_pendentes(session, sessao)
                 # Tudo transcrito: o áudio não serve mais (reprocessar a avaliação usa a transcrição salva).
                 speaking_arquivos.apagar_sessao(sessao_id)
+                _marcar(sessao_id, AVALIANDO)
                 speaking_llm.avaliar(session, sessao)  # S6: uma chamada à LLM para a bateria inteira
                 _encerrar(session, sessao, CONCLUIDA, None)
             except _FalhaNoProcessamento as falha:
@@ -87,6 +129,7 @@ def processar(engine: Engine, sessao_id: int) -> None:
     finally:
         with _cadeado:
             _em_execucao.discard(sessao_id)
+            _andamento.pop(sessao_id, None)
 
 
 def _transcrever_pendentes(session: Session, sessao: SpeakingSession) -> None:
@@ -95,7 +138,18 @@ def _transcrever_pendentes(session: Session, sessao: SpeakingSession) -> None:
         .where(SpeakingAnswer.sessao_id == sessao.id, SpeakingAnswer.transcricao.is_(None))
         .order_by(SpeakingAnswer.ordem)
     ).all()
+    if not pendentes:
+        return
+    # Primeiro uso no servidor: o modelo do Vosk pode ainda estar sendo baixado. Espera (com limite) mostrando o %.
+    try:
+        speaking_transcricao.esperar_modelo(
+            lambda estado: _marcar(sessao.id, PREPARANDO_RECONHECIMENTO, percentual=estado["percentual"]),
+        )
+    except speaking_transcricao.TranscricaoIndisponivel:
+        raise _FalhaNoProcessamento(TRANSCRICAO_INDISPONIVEL) from None
+    total = sessao.quantidade_perguntas
     for resposta in pendentes:
+        _marcar(sessao.id, TRANSCREVENDO, atual=resposta.ordem, total=total)
         caminho = speaking_arquivos.caminho_da_resposta(sessao.id, resposta.ordem)
         if not caminho.exists():
             raise _FalhaNoProcessamento(AUDIO_INDISPONIVEL)
@@ -175,4 +229,5 @@ def reprocessar(session: Session, tarefas: BackgroundTasks, sessao: SpeakingSess
             _em_execucao.discard(sessao.id)
         raise
     session.refresh(sessao)
+    _marcar(sessao.id, NA_FILA)
     tarefas.add_task(processar, session.get_bind(), sessao.id)

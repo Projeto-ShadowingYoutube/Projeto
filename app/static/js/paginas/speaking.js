@@ -20,6 +20,9 @@ import { registrarPagina } from "../nucleo/paginas.js";
 const PREPARO_SEGUNDOS = 15;
 const RESPOSTA_SEGUNDOS = 60;  // o servidor confere de novo (até 60 s + 2 s de tolerância)
 const CONSULTA_MS = 2000;      // de quanto em quanto tempo a tela pergunta se o processamento terminou
+// Segundos numa mesma etapa a partir dos quais a tela avisa que o servidor está lento. Normal: a transcrição leva
+// ~5 s por resposta de 60 s e a avaliação da IA, ~5 a 15 s. O download do modelo tem a própria barra (%).
+const LENTO_SEGUNDOS = { na_fila: 15, transcrevendo: 30, avaliando: 40 };
 
 const plural = (n, singular, varias) => `${n} ${n === 1 ? singular : varias}`;
 
@@ -214,8 +217,11 @@ registrarPagina("speaking", (raiz) => {
         if (!ativa) return;
         try {
             gravacao = gravar(microfone);
-        } catch {
-            avisar("Não foi possível começar a gravação. Recarregue a página e tente de novo.");
+        } catch (erro) {
+            const faixas = microfone?.getAudioTracks().map((f) => `${f.label || "?"}: ${f.readyState}`).join(", ") || "nenhuma";
+            console.error("Speaking: falha ao começar a gravação", erro, { faixas });
+            avisar(`Não foi possível começar a gravação. Recarregue a página e tente de novo. ` +
+                `(${erro?.name}: ${erro?.message} | microfone: ${faixas})`);
             em("bateria", "voltar").hidden = false;
             return;
         }
@@ -288,9 +294,7 @@ registrarPagina("speaking", (raiz) => {
     function mostrarSituacao() {
         if (bateria.estado === "processando") {
             mostrarTela("processando");
-            em("processando", "processando-titulo").textContent = "Processando as suas respostas…";
-            em("processando", "processando-texto").textContent =
-                "Estamos transcrevendo e avaliando a sua fala. Isso leva alguns segundos por resposta; o resultado aparece aqui sozinho.";
+            mostrarAndamento();
             consultarDepois();
         } else if (bateria.estado === "concluida" || bateria.estado === "erro") {
             mostrarResultado();
@@ -299,6 +303,42 @@ registrarPagina("speaking", (raiz) => {
             em("processando", "processando-titulo").textContent = "Bateria encerrada";
             em("processando", "processando-texto").textContent =
                 "Esta bateria foi encerrada antes de terminar (uma nova foi começada). Comece outra quando quiser.";
+        }
+    }
+
+    // Título e texto da etapa em que o servidor está (bateria.andamento) e, se ela passar do tempo normal, o aviso
+    // de servidor lento. Sem andamento (ainda não começou ou acabou de terminar), mostra o texto geral.
+    function mostrarAndamento() {
+        const andamento = bateria.andamento;
+        let titulo = "Processando as suas respostas…";
+        let texto = "Estamos transcrevendo e avaliando a sua fala. O resultado aparece aqui sozinho.";
+        if (andamento?.etapa === "na_fila") {
+            titulo = "Na fila…";
+            texto = "O processamento das suas respostas começa em instantes.";
+        } else if (andamento?.etapa === "preparando_reconhecimento") {
+            titulo = `Preparando o reconhecimento de voz… ${andamento.percentual ?? 0}%`;
+            texto = "É a primeira vez neste servidor: baixando o modelo de fala (~40 MB). Isso só acontece uma vez.";
+        } else if (andamento?.etapa === "transcrevendo") {
+            titulo = andamento.total > 1
+                ? `Transcrevendo a resposta ${andamento.atual} de ${andamento.total}…`
+                : "Transcrevendo a sua resposta…";
+            texto = "Transformando a sua fala em texto.";
+        } else if (andamento?.etapa === "avaliando") {
+            titulo = "Avaliando com a IA…";
+            texto = "A transcrição terminou. As notas e os comentários aparecem em instantes.";
+        }
+        em("processando", "processando-titulo").textContent = titulo;
+        em("processando", "processando-texto").textContent = texto;
+
+        const lento = em("processando", "processando-lento");
+        const limite = andamento ? LENTO_SEGUNDOS[andamento.etapa] : undefined;
+        if (limite !== undefined && andamento.segundos_na_etapa >= limite) {
+            lento.textContent =
+                `O servidor está mais lento que o normal (${formatarTempo(andamento.segundos_total)} até agora). ` +
+                "Ele continua processando: pode deixar esta tela aberta, ou sair e ver o resultado depois no histórico.";
+            lento.hidden = false;
+        } else {
+            lento.hidden = true;
         }
     }
 
@@ -317,8 +357,14 @@ registrarPagina("speaking", (raiz) => {
                 return;
             }
             if (!ativa) return;
-            if (bateria.estado === "processando") consultarDepois();
-            else mostrarSituacao();
+            if (bateria.estado === "processando") {
+                limparErro();
+                mostrarAndamento();
+                consultarDepois();
+            } else {
+                em("processando", "processando-lento").hidden = true;
+                mostrarSituacao();
+            }
         }, CONSULTA_MS);
     }
 

@@ -60,6 +60,12 @@
     color: #ef4444; border: 1px solid rgba(239, 68, 68, 0.4); background: rgba(239, 68, 68, 0.08);
 }
 
+/* Aviso de servidor lento (tela "processando") */
+.speaking-lento {
+    margin: 12px 0 0; padding: 10px 12px; border-radius: 10px; font-size: 0.9rem;
+    color: #d97706; border: 1px solid rgba(217, 119, 6, 0.4); background: rgba(217, 119, 6, 0.08);
+}
+
 /* Histórico (tela inicial) */
 .speaking-subtitulo { margin: 28px 0 10px; font-size: 1.05rem; }
 .speaking-lista { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
