@@ -1,0 +1,99 @@
+<!-- Speaking Challenge / One Minute Talk (Membro 2): o JavaScript está em static/js/paginas/speaking.js, que alterna
+     as telas. Só estrutura fixa aqui: tudo o que vem do servidor (perguntas, transcrições) entra pelo JS com
+     textContent. Cada tela tem o seu [data-erro]: os erros aparecem na própria tela, e não no modal da base, cujo
+     botão "início" levaria para fora do Speaking (no meio de uma bateria, com o microfone aberto). -->
+<div class="pagina speaking" data-pagina="speaking">
+
+    <section class="speaking-tela animate-fade-in" data-tela="inicio">
+        <header class="speaking-cabecalho">
+            <h2 class="speaking-titulo">Speaking Challenge</h2>
+            <span class="speaking-cota" data-cota></span>
+        </header>
+        <p class="speaking-instrucao">
+            Responda em inglês, falando. Para cada pergunta, você tem <strong>15 segundos para se preparar</strong> e
+            <strong>até 60 segundos para responder</strong>. A gravação começa e termina sozinha. No fim, você recebe
+            as métricas da sua fala e uma avaliação de fluência, clareza e conteúdo.
+        </p>
+        <fieldset class="speaking-opcoes" data-opcoes>
+            <legend>Quantas perguntas?</legend>
+            <label class="speaking-opcao">
+                <input type="radio" name="quantidade" value="1" checked>
+                <span class="speaking-opcao-nome">One Minute Talk</span>
+                <span class="speaking-opcao-detalhe">1 pergunta</span>
+            </label>
+            <label class="speaking-opcao">
+                <input type="radio" name="quantidade" value="3">
+                <span class="speaking-opcao-nome">Bateria curta</span>
+                <span class="speaking-opcao-detalhe">3 perguntas</span>
+            </label>
+            <label class="speaking-opcao">
+                <input type="radio" name="quantidade" value="5">
+                <span class="speaking-opcao-nome">Bateria completa</span>
+                <span class="speaking-opcao-detalhe">5 perguntas</span>
+            </label>
+        </fieldset>
+        <div data-aviso-ia></div>
+        <p class="speaking-dica">O navegador vai pedir permissão para usar o microfone.</p>
+        <button type="button" class="speaking-botao principal" data-comecar>Começar bateria</button>
+        <p class="speaking-erro" data-erro role="alert" hidden></p>
+        <h3 class="speaking-subtitulo">Suas baterias</h3>
+        <div class="speaking-historico" data-historico></div>
+    </section>
+
+    <section class="speaking-tela animate-fade-in" data-tela="bateria" hidden>
+        <header class="speaking-cabecalho">
+            <span class="speaking-progresso" data-progresso></span>
+            <span class="speaking-fase" data-fase></span>
+        </header>
+        <p class="speaking-pergunta" data-pergunta lang="en"></p>
+        <div class="speaking-timer" data-timer role="timer" aria-live="off"></div>
+        <p class="speaking-situacao" data-situacao aria-live="polite"></p>
+        <div class="speaking-acoes">
+            <button type="button" class="speaking-botao" data-terminar hidden>Terminar resposta</button>
+            <button type="button" class="speaking-botao principal" data-reenviar hidden>Tentar enviar de novo</button>
+            <button type="button" class="speaking-botao" data-voltar hidden>Voltar ao início</button>
+        </div>
+        <p class="speaking-erro" data-erro role="alert" hidden></p>
+    </section>
+
+    <section class="speaking-tela animate-fade-in" data-tela="retomar" hidden>
+        <h2 class="speaking-titulo">Bateria em andamento</h2>
+        <p class="speaking-instrucao" data-retomar-texto></p>
+        <div class="speaking-acoes">
+            <button type="button" class="speaking-botao principal" data-retomar>Continuar a bateria</button>
+            <button type="button" class="speaking-botao" data-voltar>Voltar ao início</button>
+        </div>
+        <p class="speaking-erro" data-erro role="alert" hidden></p>
+    </section>
+
+    <section class="speaking-tela animate-fade-in" data-tela="processando" hidden>
+        <h2 class="speaking-titulo" data-processando-titulo>Processando as suas respostas…</h2>
+        <p class="speaking-instrucao" data-processando-texto>
+            Estamos transcrevendo e avaliando a sua fala. Isso leva alguns segundos por resposta.
+        </p>
+        <div class="speaking-acoes">
+            <button type="button" class="speaking-botao" data-voltar>Voltar ao início</button>
+        </div>
+        <p class="speaking-erro" data-erro role="alert" hidden></p>
+    </section>
+
+    <section class="speaking-tela animate-fade-in" data-tela="resultado" hidden>
+        <header class="speaking-cabecalho">
+            <div>
+                <h2 class="speaking-titulo">Resultado</h2>
+                <span class="speaking-progresso" data-resultado-tipo></span>
+            </div>
+            <div class="speaking-nota-media" data-nota-media></div>
+        </header>
+        <div class="speaking-falha" data-falha role="status" hidden>
+            <p data-falha-texto></p>
+            <button type="button" class="speaking-botao principal" data-tentar-de-novo hidden>Tentar de novo</button>
+        </div>
+        <p class="speaking-resumo" data-resumo></p>
+        <div class="speaking-cartoes" data-cartoes></div>
+        <div class="speaking-acoes">
+            <button type="button" class="speaking-botao principal" data-voltar>Nova bateria</button>
+        </div>
+        <p class="speaking-erro" data-erro role="alert" hidden></p>
+    </section>
+</div>

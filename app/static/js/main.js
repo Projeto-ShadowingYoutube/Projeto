@@ -15,6 +15,7 @@ import "./paginas/revisao.js";
 import "./paginas/reading.js";
 
 // Membro 2 (Speaking): import "./paginas/speaking.js";
+import "./paginas/speaking.js";
 
 // Membro 3 (Writing): import "./paginas/writing.js";
 
