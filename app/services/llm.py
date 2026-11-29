@@ -1,7 +1,7 @@
-"""Serviço ÚNICO de LLM do projeto, compartilhado por Reading, Writing e Speaking (documentado no README, seção "LLM").
+"""Serviço ÚNICO de LLM do projeto, compartilhado por Reading, Writing e Speaking (README, "Inteligência artificial").
 
-Base protegida: os Membros 1 a 3 USAM este módulo, não o alteram (ver CLAUDE.md). Os prompts de cada feature ficam
-no serviço da própria feature; aqui não existe nada específico de Reading, Writing ou Speaking.
+Arquivo central (conferido por tests/test_base_protegida.py): as features USAM este módulo. Os prompts de cada
+feature ficam no serviço da própria feature; aqui não existe nada específico de Reading, Writing ou Speaking.
 
 Uso (sempre numa rota "def" ou em asyncio.to_thread: a chamada é bloqueante e pode levar vários segundos):
 

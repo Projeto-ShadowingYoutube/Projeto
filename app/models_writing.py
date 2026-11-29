@@ -1,4 +1,4 @@
-"""Modelos do Writing Challenge e do Rewrite Challenge (Membro 3; ver README_MEMBRO3.md).
+"""Modelos do Writing Challenge e do Rewrite Challenge.
 
     Usuario ──1:N──► WritingAttempt ──N:1──► WritingPrompt   (tema: compartilhado, sem dono)
                           │

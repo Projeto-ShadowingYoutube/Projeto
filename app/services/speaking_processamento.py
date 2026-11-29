@@ -30,7 +30,7 @@ logger = logging.getLogger("uvicorn.error")
 TRANSCRICOES_SIMULTANEAS = 2  # a transcrição usa CPU: ~4,2 s por resposta de 60 s (medido na Fase 0)
 CARENCIA_INTERRUPCAO = timedelta(seconds=30)  # tempo até uma bateria "processando" sem tarefa ser dada como presa
 
-# Códigos de erro gravados em SpeakingSession.erro (documentados no README_MEMBRO2.md).
+# Códigos de erro gravados em SpeakingSession.erro.
 TRANSCRICAO_INDISPONIVEL = "transcricao_indisponivel"
 AUDIO_INDISPONIVEL = "audio_indisponivel"
 ERRO_INTERNO = "erro_interno"

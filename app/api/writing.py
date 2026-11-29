@@ -1,4 +1,4 @@
-"""Rotas do Writing Challenge (Membro 3; ver README_MEMBRO3.md, seção "API").
+"""Rotas do Writing Challenge.
 
 Todas exigem login (dependência no router: rotas novas já nascem protegidas). Cada usuário só enxerga as próprias
 redações: uma de outra conta responde 404, igual a uma que não existe (conferido num lugar só, em _tentativa).
@@ -54,7 +54,7 @@ def pagina_writing(request: Request, usuario: Usuario | None = Depends(usuario_o
     return pagina_protegida(request, usuario, "writing.html")
 
 
-# Exceção do serviço → (status, codigo). Códigos próprios documentados no README_MEMBRO3.md.
+# Exceção do serviço → (status, codigo).
 _ERROS = {
     SemTemas: (status.HTTP_503_SERVICE_UNAVAILABLE, "sem_temas"),
     RedacaoJaEnviada: (status.HTTP_409_CONFLICT, "redacao_ja_enviada"),
@@ -116,8 +116,7 @@ def listar_categorias():
 
 
 # A cota é gasta pela dependência, antes da validação do corpo: uma requisição inválida (422) ou sem tema (503)
-# também conta um desafio. Decisão D9 do README_MEMBRO3.md: seguir o padrão do CLAUDE.md (a tela só envia
-# categorias vindas de GET /categorias).
+# também conta um desafio, como nas outras features (a tela só envia categorias vindas de GET /categorias).
 @router.post(
     "/challenges", response_model=TentativaWriting, status_code=status.HTTP_201_CREATED,
     dependencies=[Depends(exigir_cota("writing"))],

@@ -3,7 +3,7 @@
 Sem FastAPI: as falhas são exceções próprias (ErroDesafio), que app/api/writing.py traduz para o erro padrão da API.
 O "agora" vem como parâmetro: assim os testes simulam o tempo passando sem esperar.
 
-Prazo (decisão D2 do README_MEMBRO3.md): até TOLERANCIA_PRAZO_SEGUNDOS depois do prazo, tudo funciona (folga para a
+Prazo: até TOLERANCIA_PRAZO_SEGUNDOS depois do prazo, tudo funciona (folga para a
 rede). Depois disso, o autosave é recusado e o envio IGNORA o texto que chegou e envia o último autosave. Assim
 ninguém perde a redação, e ninguém ganha tempo extra burlando o timer da tela.
 """

@@ -1,11 +1,10 @@
-"""Alarme da base protegida (ver CLAUDE.md, "Base protegida").
+"""Alarme dos arquivos centrais: o serviço de LLM, o formato dos erros, as fixtures dos testes e as migrações da base.
 
-Os Membros 1 a 3 trabalham em branches próprias e NÃO alteram estes arquivos: são a base compartilhada pelas três
-features e o Membro 4 junta as branches no final. Se um deles mudar, este teste falha no merge, antes de a mudança
-passar despercebida.
+Reading, Speaking e Writing dependem destes arquivos. Se um deles mudar sem querer, este teste falha antes de a
+mudança passar despercebida.
 
-Mudou um destes arquivos de propósito, com a aprovação do Membro 4? Atualize o hash abaixo NO MESMO commit e
-explique a mudança no README_MEMBRO{N}.md. Nunca atualize o hash só para o teste passar.
+Mudou um destes arquivos de propósito? Atualize o hash abaixo NO MESMO commit e explique a mudança na mensagem do
+commit. Nunca atualize o hash só para o teste passar.
 """
 import hashlib
 from pathlib import Path
@@ -16,11 +15,10 @@ RAIZ = Path(__file__).resolve().parent.parent
 
 # Hash do conteúdo com finais de linha normalizados (o Git no Windows pode trocar \n por \r\n).
 HASHES = {
-    # Membro 4 (29/11): LLM_TEMPERATURA, LLM_PARAMETROS_EXTRAS e mensagem do 402 (README, "Use a sua própria chave").
     "app/services/llm.py":
-        "1fe37b970ad6d1980eeeeff825605da9f4b69d9f436af87621fcd5345222c390",
+        "0123482ea982796ada04222a1da0d16d04e95a78a1d367385e9de867f54cc63b",
     "app/api/llm.py":
-        "f3e7b33c64786589ea1828c02e930a8317af969580526d96f7de02d2fec81a4a",
+        "3fc6d891f83fd80a65e42602c1c49de424a181a22425850af559ce90ff27645a",
     "app/erros.py":
         "75b09a4693d8cf1b285b5f92ecfa3c9f4796d0aefb182ca0d78f5431735fd74b",
     "tests/conftest.py":
@@ -48,6 +46,6 @@ def hash_do_arquivo(caminho: str) -> str:
 @pytest.mark.parametrize("caminho", HASHES)
 def test_arquivo_da_base_nao_foi_alterado(caminho):
     assert hash_do_arquivo(caminho) == HASHES[caminho], (
-        f"{caminho} faz parte da base protegida e foi alterado. Os Membros 1 a 3 não alteram este arquivo "
-        "(ver CLAUDE.md). Se a mudança foi aprovada pelo Membro 4, atualize o hash em tests/test_base_protegida.py."
+        f"{caminho} é um arquivo central e foi alterado. Se a mudança foi de propósito, atualize o hash em "
+        "tests/test_base_protegida.py no mesmo commit."
     )

@@ -10,7 +10,7 @@ import "./paginas/decks.js";
 import "./paginas/estudo.js";
 import "./paginas/revisao.js";
 
-// Pontos de encaixe das features novas (ver CLAUDE.md): cada membro altera SÓ a própria linha.
+// Pontos de encaixe das features novas: cada feature tem a própria linha.
 // Membro 1 (Reading): import "./paginas/reading.js";
 import "./paginas/reading.js";
 

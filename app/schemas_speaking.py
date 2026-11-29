@@ -1,4 +1,4 @@
-"""Schemas (Pydantic) de entrada e saída da API do Speaking (Membro 2; ver README_MEMBRO2.md, seção "API")."""
+"""Schemas (Pydantic) de entrada e saída da API do Speaking."""
 from pydantic import BaseModel, ConfigDict, Field, NaiveDatetime
 
 QUANTIDADE_MINIMA = 1   # 1 = One Minute Talk

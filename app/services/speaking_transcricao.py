@@ -1,4 +1,4 @@
-"""Voz → texto do Speaking (Membro 2, S2), com as peças que a base já tem (decisão DM1 do README_MEMBRO2.md).
+"""Voz → texto do Speaking, com as peças que a base já tem.
 
 - Conversão: midia.audio_pcm (FFmpeg) transforma o webm (Chrome) ou ogg (Firefox) do navegador em PCM 16 bits mono
   16 kHz, o formato que o Vosk espera.

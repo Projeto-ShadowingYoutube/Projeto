@@ -1,6 +1,6 @@
-"""Regras comuns dos desafios com IA: cota diária por conta e aviso de privacidade (README, seção "LLM").
+"""Regras comuns dos desafios com IA: cota diária por conta e aviso de privacidade (README, "Inteligência artificial").
 
-Base protegida (ver CLAUDE.md): os Membros 1 a 3 usam, não alteram.
+Arquivo central (conferido por tests/test_base_protegida.py): as features usam, não alteram.
 
 - Cota: cada conta pode INICIAR config.LIMITE_DESAFIOS_LLM desafios por dia (hoje 10) em CADA feature (reading,
   writing e speaking têm cotas separadas). Coloque a dependência só na rota que CRIA o desafio:

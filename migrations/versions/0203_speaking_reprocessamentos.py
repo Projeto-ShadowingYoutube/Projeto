@@ -5,7 +5,7 @@ Anterior: 0202
 Criada em: 2026-11-28
 
 Reprocessar uma bateria com erro pode chamar a LLM sem gastar a cota diária. Para limitar isso (no máximo 3 por
-bateria, decisão DS7 do README_MEMBRO2.md), a bateria guarda quantas vezes foi reprocessada.
+bateria), a bateria guarda quantas vezes foi reprocessada.
 
 Uma coluna nova com valor padrão no próprio banco (server_default 0): as baterias que já existem ficam com 0, sem
 migração de dados (mesmo padrão da 0006).

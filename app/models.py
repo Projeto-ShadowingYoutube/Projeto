@@ -105,7 +105,7 @@ class EntradaDicionario(SQLModel, table=True):
     data_consulta: NaiveDatetime = Field(default_factory=agora)
 
 
-# --- Pontos de encaixe: modelos das features novas (ver CLAUDE.md) ---
+# --- Pontos de encaixe: modelos das features novas ---
 # Cada membro cria os modelos num arquivo próprio (ex.: app/models_reading.py, que importa Usuario e agora daqui) e
 # altera SÓ a própria linha abaixo, para o Alembic e os testes enxergarem as tabelas. Ex.:
 #     import app.models_reading  # noqa: E402, F401

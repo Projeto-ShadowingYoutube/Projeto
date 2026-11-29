@@ -52,7 +52,7 @@ def test_ambiente_padrao_e_desenvolvimento_e_so_aceita_valores_conhecidos(monkey
         config.Configuracoes(_env_file=None)
 
 
-# --- Opções da LLM que variam entre provedores (ver README, "Use a sua própria chave de IA") ---
+# --- Opções da LLM que variam entre provedores (ver README, "Inteligência artificial") ---
 
 @pytest.fixture()
 def sem_variaveis_de_llm(monkeypatch):

@@ -1,4 +1,4 @@
-"""Modelos do Speaking Challenge / One Minute Talk (Membro 2; ver README_MEMBRO2.md).
+"""Modelos do Speaking Challenge / One Minute Talk.
 
     Usuario ──1:N──► SpeakingSession ──1:N──► SpeakingAnswer ──N:1──► SpeakingQuestion
                      (a bateria)               (uma por pergunta)      (banco compartilhado, sem dono)

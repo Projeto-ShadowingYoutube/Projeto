@@ -1,4 +1,4 @@
-"""Rotas do Speaking Challenge / One Minute Talk (Membro 2; ver README_MEMBRO2.md, seção "API").
+"""Rotas do Speaking Challenge / One Minute Talk.
 
 Todas exigem login (dependência no router). Cada conta só enxerga as próprias baterias: uma de outra conta responde
 404, igual a uma que não existe (conferido num lugar só, em _sessao). As regras ficam em services/speaking_*.py;
@@ -41,7 +41,7 @@ paginas = APIRouter(default_response_class=HTMLResponse, include_in_schema=False
 def pagina_speaking(request: Request, usuario: Usuario | None = Depends(usuario_opcional)):
     return pagina_protegida(request, usuario, "speaking.html")
 
-# Exceção do serviço → (status, codigo). Códigos próprios documentados no README_MEMBRO2.md.
+# Exceção do serviço → (status, codigo).
 _ERROS = {
     SemPerguntas: (status.HTTP_503_SERVICE_UNAVAILABLE, "sem_perguntas"),
     RespostaInexistente: (status.HTTP_404_NOT_FOUND, "nao_encontrado"),

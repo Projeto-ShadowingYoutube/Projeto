@@ -19,7 +19,7 @@ async def lifespan(app: FastAPI):
 
 
 def _rotas_das_features() -> list:
-    """Pontos de encaixe das features novas (ver CLAUDE.md, "Pontos de encaixe").
+    """Pontos de encaixe das features novas.
 
     Cada membro altera SÓ o próprio bloco, sem mexer nos outros nem nas linhas em branco entre eles: assim o merge
     das três branches não tem conflito. Exemplo (o Membro 1 acrescenta as duas linhas logo abaixo do comentário dele):

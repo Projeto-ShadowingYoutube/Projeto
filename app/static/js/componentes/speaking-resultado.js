@@ -15,7 +15,7 @@ export const NOMES_DOS_ESTADOS = {
     abandonada: "abandonada",
 };
 
-// SessaoSpeaking.erro → mensagem para a pessoa (códigos documentados no README_MEMBRO2.md).
+// SessaoSpeaking.erro → mensagem para a pessoa.
 const MENSAGENS_DE_ERRO = {
     transcricao_indisponivel: "Não foi possível transcrever as suas respostas agora (o reconhecimento de voz está indisponível). As gravações foram guardadas.",
     audio_indisponivel: "As gravações desta bateria não foram encontradas no servidor. Comece uma nova bateria.",
