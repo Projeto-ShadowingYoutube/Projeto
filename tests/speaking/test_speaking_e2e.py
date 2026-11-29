@@ -130,7 +130,11 @@ def _abrir_speaking(pagina):
 
 
 def _comecar(pagina, quantidade):
-    pagina.locator(f'input[name="quantidade"][value="{quantidade}"]').check(force=True)
+    # Clica no cartão (label), como a pessoa faz: o rádio é invisível, e check(force=True) não espera o fade-in da
+    # tela (translateY de 0,25 s) terminar; no Firefox o clique caía fora do cartão e a opção não mudava.
+    radio = pagina.locator(f'input[name="quantidade"][value="{quantidade}"]')
+    pagina.locator("label.speaking-opcao", has=radio).click()
+    expect(radio).to_be_checked()
     pagina.click("[data-comecar]")
 
 
