@@ -121,10 +121,13 @@ def enviar_resposta(
         dados = gravacao.file.read(speaking_respostas.TAMANHO_MAXIMO + 1)
         if len(dados) > speaking_respostas.TAMANHO_MAXIMO:
             raise GravacaoGrandeDemais()
-        with tempfile.NamedTemporaryFile(suffix=".audio") as arquivo:
+        # delete=False: no Windows, um NamedTemporaryFile aberto não pode ser aberto por outro processo (o FFmpeg).
+        with tempfile.NamedTemporaryFile(suffix=".audio", delete=False) as arquivo:
             arquivo.write(dados)
-            arquivo.flush()
+        try:
             pcm = speaking_respostas.converter(Path(arquivo.name))
+        finally:
+            Path(arquivo.name).unlink(missing_ok=True)
         if speaking_respostas.registrar(session, sessao, resposta, pcm):
             # Última resposta: transcrição e métricas depois da resposta HTTP (S5), com o engine desta requisição.
             speaking_processamento.agendar(tarefas, session.get_bind(), sessao.id)
