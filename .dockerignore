@@ -1,0 +1,18 @@
+# O que NÃO entra na imagem. Segredos e dados locais nunca vão para ela: o .env é lido pelo compose em tempo de
+# execução (env_file), e dados/ vira um volume.
+.env
+.env.*
+!.env.example
+dados/
+venv/
+env/
+.git/
+.github/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+.coverage
+tests/
+requirements-dev.txt
+*.md

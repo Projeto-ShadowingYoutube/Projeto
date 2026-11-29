@@ -1,6 +1,30 @@
-# Ambiente de desenvolvimento reproduzível. Por enquanto só o PostgreSQL: o app continua rodando na venv.
-# Uso: docker compose up -d db      (as variáveis POSTGRES_* vêm do .env, veja .env.example)
+# App + PostgreSQL com um comando (veja o README, "Rodar com Docker"):
+#   docker compose up -d --build     → app em http://127.0.0.1:8000
+# Só o banco (para rodar o app na venv):
+#   docker compose up -d db
+# As variáveis vêm do .env (veja .env.example). O .env nunca entra na imagem: é lido aqui, ao subir.
 services:
+  app:
+    build: .
+    image: shadowing-app
+    depends_on:
+      db:
+        condition: service_healthy
+    env_file:
+      - path: .env
+        required: false  # sem .env, o app sobe sem IA (Reading, Speaking e Writing avisam)
+    environment:
+      # Dentro do compose, o banco é o serviço "db" (vale mais que a DATABASE_URL do .env, que aponta para 127.0.0.1).
+      # Use na senha só letras, números, "-" e "_": outros caracteres precisariam ser escapados nesta URL.
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-shadowing}:${POSTGRES_PASSWORD:?Defina POSTGRES_PASSWORD no .env (veja .env.example)}@db:5432/${POSTGRES_DB:-shadowing}
+    ports:
+      # Por padrão, só este computador acessa. Para abrir na rede local: APP_BIND=0.0.0.0 no .env.
+      - "${APP_BIND:-127.0.0.1}:${APP_PORT:-8000}:8000"
+    volumes:
+      # Vídeos baixados, cache de legendas e o modelo de fala do Vosk (baixado uma vez, no primeiro uso).
+      - app_dados:/app/dados
+    restart: unless-stopped
+
   db:
     image: postgres:17
     environment:
@@ -21,6 +45,8 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+    restart: unless-stopped
 
 volumes:
   postgres_dados:
+  app_dados:

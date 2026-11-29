@@ -22,6 +22,8 @@ chave nenhuma.
 - **Chrome ou Edge**: o reconhecimento de voz do shadowing só funciona neles
 - **Microfone**: para o shadowing e o Speaking
 
+Tem o Docker? Dá para pular a instalação do Python e do FFmpeg: veja [Rodar com Docker](#-rodar-com-docker).
+
 ## 🚀 Como rodar
 
 **1. Baixe o projeto:**
@@ -136,10 +138,41 @@ Tudo o que o app gera fica na pasta `dados/`, fora do Git: o banco `estudos.db` 
 vídeos baixados (só os 5 usados mais recentemente), a cache de legendas e o modelo de fala do Vosk (cerca de 40 MB,
 baixado no primeiro uso). Para fazer backup das suas contas e Decks, copie o `dados/estudos.db` com o servidor parado.
 
-## 🐘 PostgreSQL (opcional)
+## 🐳 Rodar com Docker
 
-Por padrão o app usa SQLite. Para usar PostgreSQL, com o [Docker](https://www.docker.com/products/docker-desktop/)
-instalado:
+Com o [Docker](https://www.docker.com/products/docker-desktop/) instalado, o app e um banco PostgreSQL sobem com um
+comando, sem instalar Python nem FFmpeg:
+
+1. Crie o `.env`: `cp .env.example .env` (no Windows, `copy .env.example .env`). Troque `POSTGRES_PASSWORD` por uma
+   senha sua, **só com letras, números, `-` e `_`**.
+2. Configure a IA (opcional): preencha as linhas `LLM_*` do `.env` (veja a tabela em
+   [Inteligência artificial](#-inteligência-artificial-sua-chave)). Se tiver o Python, `python -m app.configurar`
+   preenche para você.
+3. Suba tudo:
+   ```bash
+   docker compose up -d --build
+   ```
+   Na primeira vez, o build leva alguns minutos. Depois, abra **http://127.0.0.1:8000**.
+
+| Para | Comando |
+|---|---|
+| Ver se está tudo de pé | `docker compose ps` (o app fica `healthy`) ou abra http://127.0.0.1:8000/health |
+| Ver o log do app | `docker compose logs -f app` |
+| Parar (mantém os dados) | `docker compose stop` |
+| Atualizar depois de um `git pull` | `docker compose up -d --build` (as migrações rodam sozinhas ao subir) |
+| Mudou o `.env` | `docker compose up -d` (recria o app com os valores novos) |
+| Apagar tudo, inclusive contas e Decks | `docker compose down -v` |
+
+- O app só fica acessível **neste computador**. Para abrir na rede local, coloque `APP_BIND=0.0.0.0` no `.env` (e veja
+  [Usar de outro computador](#-usar-de-outro-computador-ou-do-celular-na-mesma-rede) por causa do microfone). Porta
+  8000 ocupada? `APP_PORT=8001` no `.env`.
+- Os dados ficam em volumes do Docker: `postgres_dados` (contas, Decks, desafios) e `app_dados` (vídeos e o modelo de
+  fala). Eles sobrevivem a `stop`, `down` e atualizações; só `down -v` apaga.
+- O `.env` nunca entra na imagem: o compose lê o arquivo ao subir.
+
+## 🐘 Só o PostgreSQL (app na venv)
+
+Por padrão, o app rodando na venv usa SQLite. Para usar o PostgreSQL do Docker com o app na venv:
 1. No `.env` (se ainda não existir, crie com `cp .env.example .env`; no Windows, `copy .env.example .env`), troque `POSTGRES_PASSWORD` por uma senha sua e descomente a linha `DATABASE_URL`, com a mesma senha.
    Use `127.0.0.1` e não `localhost` (no Windows, `localhost` deixa a conexão lenta).
 2. Suba o banco: `docker compose up -d db` e espere o `docker compose ps` mostrar `(healthy)`.
